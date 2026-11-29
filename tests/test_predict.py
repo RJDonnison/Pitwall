@@ -141,44 +141,131 @@ def test_web_predict_locked_and_failed_feeds_do_not_publish_picks(monkeypatch, g
     assert publication["message"] == "Cannot verify questions"
 
 
-def fresh_publication(monkeypatch, game, now):
+def setup_weekend(monkeypatch, game):
     monkeypatch.setattr(data, "fetch", lambda season: game)
     monkeypatch.setattr(predict_model, "forecast", lambda *a, **k: forecasts(game))
     monkeypatch.setattr(predict, "pitstop_forecasts", lambda snapshot: {})
-    return web_predict.build(2099, now=now)
 
 
-def test_web_predict_fetches_once_and_keeps_the_recommendation_all_weekend(
+FIRST_SESSION = datetime(2099, 1, 2, tzinfo=timezone.utc)
+
+
+def first_run(monkeypatch, game, now):
+    setup_weekend(monkeypatch, game)
+    return web_predict.weekend(2099, now=now)
+
+
+def no_fetch(monkeypatch):
+    monkeypatch.setattr(
+        data, "fetch", lambda season: pytest.fail("must not fetch the questions again")
+    )
+
+
+def test_questions_are_fetched_once_and_predictions_keep_refreshing(monkeypatch, game):
+    first, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(days=1))
+    assert first["status"] == "ready" and first["recommendation"]
+    assert (
+        first["predictions_generated_at"]
+        == (FIRST_SESSION - timedelta(days=1)).isoformat()
+    )
+    assert stored["snapshot"]["questions"] == game["questions"]
+    assert "cookies" not in json.dumps(stored)
+
+    no_fetch(monkeypatch)
+    calls = []
+    real = predict.recommend
+    monkeypatch.setattr(
+        predict, "recommend", lambda *a, **k: calls.append(a[0]) or real(*a, **k)
+    )
+    later = FIRST_SESSION - timedelta(hours=3)
+    refreshed, kept = web_predict.weekend(
+        2099, previous=first, stored=stored, now=later
+    )
+    # Predictions were made again, from the kept questions, as of the new time.
+    assert len(calls) == 1
+    assert calls[0]["fetched_at"] == later.isoformat()
+    assert refreshed["status"] == "ready"
+    assert refreshed["publication_state"]["mode"] == "live"
+    assert refreshed["predictions_generated_at"] == later.isoformat()
+    assert refreshed["questions"] == first["questions"]
+    assert kept == stored
+
+
+def test_last_completed_predictions_stay_until_the_race_has_finished(monkeypatch, game):
+    first, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(hours=5))
+    no_fetch(monkeypatch)
+    monkeypatch.setattr(
+        predict, "recommend", lambda *a, **k: pytest.fail("must not forecast")
+    )
+    # Through practice, qualifying and the race, until the last session ends.
+    for offset in (timedelta(hours=1), timedelta(hours=12), timedelta(hours=23)):
+        carried, kept = web_predict.weekend(
+            2099, previous=first, stored=stored, now=FIRST_SESSION + offset
+        )
+        assert carried["status"] == "ready"
+        assert carried["recommendation"] == first["recommendation"]
+        assert carried["questions"] == first["questions"]
+        # Original times are retained; only the state says why nothing refreshed.
+        assert carried["fetched_at"] == first["fetched_at"]
+        assert carried["predictions_generated_at"] == first["predictions_generated_at"]
+        assert carried["publication_state"]["mode"] == "carried_forward"
+        assert carried["publication_state"]["last_updated"] == (
+            first["predictions_generated_at"]
+        )
+        assert carried["publication_state"]["reason"]
+        assert kept == stored
+    assert first["publication_state"]["mode"] == "live"
+
+
+def test_a_failed_refresh_keeps_the_last_completed_predictions(monkeypatch, game):
+    first, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(hours=5))
+    no_fetch(monkeypatch)
+
+    def fail(*a, **k):
+        raise DataError("Cannot verify model inputs")
+
+    monkeypatch.setattr(predict, "recommend", fail)
+    carried, _ = web_predict.weekend(
+        2099,
+        previous=first,
+        stored=stored,
+        now=FIRST_SESSION - timedelta(hours=1),
+    )
+    assert carried["recommendation"] == first["recommendation"]
+    assert carried["publication_state"]["mode"] == "carried_forward"
+    assert "Cannot verify model inputs" in carried["publication_state"]["reason"]
+    assert carried["predictions_generated_at"] == first["predictions_generated_at"]
+    # With no earlier completed predictions the failure is reported, not hidden.
+    failed, kept = web_predict.weekend(
+        2099, stored=stored, now=FIRST_SESSION - timedelta(hours=1)
+    )
+    assert failed["status"] == "unavailable"
+    assert "Cannot verify model inputs" in failed["message"]
+    assert kept == stored
+
+
+def test_the_round_locking_never_discards_the_questions_or_predictions(
     monkeypatch, game
 ):
-    first_session = datetime(2099, 1, 2, tzinfo=timezone.utc)
-    fresh = fresh_publication(monkeypatch, game, first_session - timedelta(days=1))
-    assert fresh["status"] == "ready" and fresh["recommendation"]
-    assert fresh["last_session_utc"] == game["last_session_utc"]
-    assert fresh["publication_state"]["mode"] == "live"
-
-    monkeypatch.setattr(
-        data, "fetch", lambda season: pytest.fail("must not fetch again")
+    first, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(hours=5))
+    # The weekend has started with no earlier predictions: nothing is invented.
+    started, kept = web_predict.weekend(
+        2099, stored=stored, now=FIRST_SESSION + timedelta(hours=1)
     )
-    monkeypatch.setattr(
-        predict, "recommend", lambda *a, **k: pytest.fail("must not forecast again")
+    assert started["status"] == "locked" and started["recommendation"] is None
+    assert kept == stored
+    # Predictions for a different round are never carried into this one.
+    other = dict(first, gameday_id=99)
+    assert (
+        web_predict.weekend(
+            2099, previous=other, stored=stored, now=FIRST_SESSION + timedelta(hours=1)
+        )[0]["status"]
+        == "locked"
     )
-    # Before the lock, through practice and qualifying, until the last session ends.
-    for offset in (timedelta(hours=-1), timedelta(hours=1), timedelta(hours=23)):
-        kept = web_predict.build(2099, previous=fresh, now=first_session + offset)
-        assert kept["status"] == "ready"
-        assert kept["recommendation"] == fresh["recommendation"]
-        assert kept["questions"] == fresh["questions"]
-        # The original fetch time is retained; only the state explains why.
-        assert kept["fetched_at"] == fresh["fetched_at"]
-        assert kept["publication_state"]["mode"] == "carried_forward"
-        assert kept["publication_state"]["last_updated"] == fresh["fetched_at"]
-        assert kept["publication_state"]["reason"]
-    assert fresh["publication_state"]["mode"] == "live"
 
 
-def test_web_predict_waits_for_the_questions_and_keeps_trying(monkeypatch, game):
-    now = datetime(2099, 1, 1, tzinfo=timezone.utc)
+def test_waits_for_the_questions_and_keeps_trying(monkeypatch, game):
+    now = FIRST_SESSION - timedelta(days=1)
     calls = []
 
     def fail(season):
@@ -186,60 +273,59 @@ def test_web_predict_waits_for_the_questions_and_keeps_trying(monkeypatch, game)
         raise DataError("Cannot verify questions")
 
     monkeypatch.setattr(data, "fetch", fail)
-    waiting = web_predict.build(2099, now=now)
-    assert waiting["status"] == "unavailable"
-    # Nothing unavailable or locked is ever kept: the next run fetches again.
-    assert web_predict.build(2099, previous=waiting, now=now)["status"] == "unavailable"
-    locked = dict(waiting, status="locked", recommendation=None)
-    assert web_predict.build(2099, previous=locked, now=now)["status"] == "unavailable"
+    for _ in range(3):
+        waiting, kept = web_predict.weekend(2099, now=now)
+        assert waiting["status"] == "unavailable" and kept is None
+    # An unavailable result is never kept: every run fetches the questions again.
     assert len(calls) == 3
+    first, stored = first_run(monkeypatch, game, now)
+    assert first["status"] == "ready" and stored
 
-    fresh = fresh_publication(monkeypatch, game, now)
-    assert fresh["status"] == "ready"
 
-
-def test_web_predict_keeps_only_a_current_unfinished_verified_recommendation(
-    monkeypatch, game
-):
-    now = datetime(2099, 1, 1, tzinfo=timezone.utc)
-    fresh = fresh_publication(monkeypatch, game, now)
-    assert web_predict.keepable(fresh, 2099, now)
-    after = datetime(2099, 1, 3, tzinfo=timezone.utc)
-    without_end = {k: v for k, v in fresh.items() if k != "last_session_utc"}
-    for previous, season, at in (
+def test_only_verified_unfinished_questions_are_kept(monkeypatch, game):
+    _, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(days=1))
+    now = FIRST_SESSION - timedelta(hours=1)
+    assert web_predict.kept_questions(stored, 2099, now)
+    over = FIRST_SESSION + timedelta(days=1)
+    tampered = deepcopy(stored)
+    tampered["snapshot"]["questions"][0]["text"] = "changed"
+    no_end = deepcopy(stored)
+    del no_end["snapshot"]["last_session_utc"]
+    locked = deepcopy(stored)
+    locked["snapshot"]["locked"] = True
+    for value, season, at in (
         (None, 2099, now),
         ([], 2099, now),
-        (dict(fresh, status="locked"), 2099, now),
-        (dict(fresh, recommendation=None), 2099, now),
-        (dict(fresh, questions=None), 2099, now),
-        (fresh, 2100, now),
-        (without_end, 2099, now),
-        (dict(fresh, last_session_utc="invalid"), 2099, now),
-        (fresh, 2099, after),
+        ({}, 2099, now),
+        (stored, 2100, now),
+        (stored, 2099, over),
+        (tampered, 2099, now),
+        (no_end, 2099, now),
+        (locked, 2099, now),
+        (dict(stored, schema_version=2), 2099, now),
     ):
-        assert not web_predict.keepable(previous, season, at)
+        assert web_predict.kept_questions(value, season, at) is None
 
 
-def test_web_predict_refreshes_only_after_the_race(monkeypatch, game):
-    fresh = fresh_publication(
-        monkeypatch, game, datetime(2099, 1, 1, tzinfo=timezone.utc)
-    )
-    after = datetime(2099, 1, 3, 1, tzinfo=timezone.utc)
+def test_the_next_round_is_fetched_only_after_the_race(monkeypatch, game):
+    first, stored = first_run(monkeypatch, game, FIRST_SESSION - timedelta(hours=5))
+    after = FIRST_SESSION + timedelta(days=1, hours=1)
 
     # The feed still shows the finished round: wait rather than republish it.
-    waiting = web_predict.build(2099, previous=fresh, now=after)
+    waiting, kept = web_predict.weekend(2099, previous=first, stored=stored, now=after)
     assert waiting["status"] == "unavailable"
     assert waiting["publication_state"]["mode"] == "awaiting_next_round"
-    assert "recommendation" not in waiting
+    assert "recommendation" not in waiting and kept is None
 
     # A feed failure after the race never resurrects the finished round's picks.
     def fail(season):
         raise DataError("Cannot verify questions")
 
     monkeypatch.setattr(data, "fetch", fail)
-    assert web_predict.build(2099, previous=fresh, now=after)["status"] == "unavailable"
+    failed, kept = web_predict.weekend(2099, previous=first, stored=stored, now=after)
+    assert failed["status"] == "unavailable" and kept is None
 
-    # The next round opens: its recommendation is fetched and made once.
+    # The next round opens: its questions are fetched and predicted afresh.
     following = deepcopy(game)
     following.update(
         gameday_id=2,
@@ -249,38 +335,59 @@ def test_web_predict_refreshes_only_after_the_race(monkeypatch, game):
         last_session_utc=(after + timedelta(days=8)).isoformat(),
     )
     monkeypatch.setattr(data, "fetch", lambda season: following)
-    refreshed = web_predict.build(2099, previous=fresh, now=after)
-    assert refreshed["status"] == "ready"
-    assert refreshed["gameday_id"] == 2
+    monkeypatch.setattr(predict_model, "forecast", lambda *a, **k: forecasts(following))
+    refreshed, kept = web_predict.weekend(
+        2099, previous=first, stored=stored, now=after
+    )
+    assert refreshed["status"] == "ready" and refreshed["gameday_id"] == 2
     assert refreshed["publication_state"]["mode"] == "live"
+    assert kept["snapshot"]["gameday_id"] == 2
 
 
-def test_web_predict_main_keeps_the_previous_publication(monkeypatch, tmp_path, game):
+def test_web_predict_main_keeps_the_weekend_files(monkeypatch, tmp_path, game):
     # 2099 is in the future for the real clock main() uses.
-    fresh = fresh_publication(
-        monkeypatch, game, datetime(2098, 1, 1, tzinfo=timezone.utc)
-    )
-    previous, output = tmp_path / "previous.json", tmp_path / "predict.json"
-    previous.write_text(json.dumps(fresh))
-    monkeypatch.setattr(
-        data, "fetch", lambda season: pytest.fail("must not fetch again")
-    )
+    early = datetime(2098, 1, 1, tzinfo=timezone.utc)
+    first, stored = first_run(monkeypatch, game, early)
+    previous, stored_file = tmp_path / "previous.json", tmp_path / "previous-q.json"
+    output, questions = tmp_path / "predict.json", tmp_path / "questions.json"
+    previous.write_text(json.dumps(first))
+    stored_file.write_text(json.dumps(stored))
+    no_fetch(monkeypatch)
     monkeypatch.setattr(
         web_predict.public_history, "repository", lambda *a, **k: nullcontext()
     )
-    assert (
-        web_predict.main(
-            ["--season", "2099", "--output", str(output), "--previous", str(previous)]
-        )
-        == 0
-    )
+    argv = [
+        "--season",
+        "2099",
+        "--output",
+        str(output),
+        "--questions",
+        str(questions),
+        "--previous",
+        str(previous),
+        "--previous-questions",
+        str(stored_file),
+    ]
+    assert web_predict.main(argv) == 0
     published = json.loads(output.read_text())
-    assert published["publication_state"]["mode"] == "carried_forward"
-    assert published["recommendation"] == fresh["recommendation"]
-    # A missing or unreadable previous file simply means a fresh fetch.
-    assert web_predict.load_previous(tmp_path / "missing.json") is None
+    assert published["status"] == "ready"
+    assert published["questions"] == first["questions"]
+    assert json.loads(questions.read_text()) == stored
+
+    # Nothing kept from before means the questions are fetched, and an
+    # unavailable feed leaves no stale question file behind.
+    def fail(season):
+        raise DataError("Cannot verify questions")
+
+    monkeypatch.setattr(data, "fetch", fail)
+    stored_file.unlink()
+    assert web_predict.main(argv) == 0
+    assert json.loads(output.read_text())["status"] == "unavailable"
+    assert not questions.exists()
+    # A missing or unreadable file simply means there is nothing to keep.
+    assert web_predict.load_json(tmp_path / "missing.json") is None
     (tmp_path / "bad.json").write_text("{")
-    assert web_predict.load_previous(tmp_path / "bad.json") is None
+    assert web_predict.load_json(tmp_path / "bad.json") is None
 
 
 def test_podium_assignment_matches_exhaustive_ordered_scores(game):

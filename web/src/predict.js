@@ -39,7 +39,11 @@ export function predictState(publication, now = Date.now()) {
   // One recommendation is made per race weekend and kept until the race has
   // finished, so a carried-forward publication is not held to the 6-hour limit.
   const kept = publication.publication_state?.mode === "carried_forward";
-  const fetched = Date.parse(publication.fetched_at);
+  // The questions are kept for the weekend, so freshness is when the
+  // predictions were last made, not when the questions were first read.
+  const fetched = Date.parse(
+    publication.predictions_generated_at ?? publication.fetched_at,
+  );
   if (
     !Number.isFinite(fetched) ||
     fetched > now ||
@@ -139,7 +143,7 @@ export function predictMarkup(publication, now = Date.now(), risk = null) {
   if (!result)
     return `<div class="predict-page">${heading}<section class="panel predict-unavailable" role="status">${preference ? "Risk-adjusted recommendations are awaiting a refreshed publication." : "No verified recommendation in this publication."}</section></div>`;
   const lockedNote = state.locked
-    ? `<section class="panel predict-unavailable predict-locked" role="status"><span class="eyebrow">Round locked</span><p>${esc(state.message)}</p>${publication.fetched_at ? `<p>Prepared ${esc(stamp(publication.fetched_at))}</p>` : ""}</section>`
+    ? `<section class="panel predict-unavailable predict-locked" role="status"><span class="eyebrow">Round locked</span><p>${esc(state.message)}</p>${publication.predictions_generated_at || publication.fetched_at ? `<p>Predictions last made ${esc(stamp(publication.predictions_generated_at ?? publication.fetched_at))}</p>` : ""}</section>`
     : "";
   return `<div class="predict-page">${heading}${lockedNote}
     <section class="predict-summary panel" aria-label="Predict recommendation summary"><div><span class="eyebrow">${publication.season} · official round ${publication.gameday_id}</span><h2>${result.complete ? "Your recommended answer sheet" : "Partial answer sheet"}</h2><p>${result.answers.length} of ${publication.questions.length} questions supported${result.complete ? "" : " · unsupported questions need your own decision"}</p></div><div><span class="eyebrow">${result.complete ? "Total" : "Supported answers"} expected points</span><strong class="predict-total">${number(result.expected_total_points)} <small>pts</small></strong></div></section>

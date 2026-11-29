@@ -193,6 +193,32 @@ test("a carried-forward weekend recommendation outlives the six-hour snapshot li
   assert.equal(predictState(fixture(), later).available, false);
 });
 
+test("freshness follows when predictions were made, not when the questions were first read", () => {
+  const live = {
+    ...fixture(),
+    fetched_at: "2026-11-01T11:00:00Z",
+    predictions_generated_at: "2026-11-03T11:00:00Z",
+    publication_state: { mode: "live" },
+  };
+  assert.deepEqual(predictState(live, now), { available: true });
+  // Old predictions are still rejected for a publication that is not carried.
+  assert.equal(
+    predictState(
+      { ...live, predictions_generated_at: "2026-11-03T02:00:00Z" },
+      now,
+    ).available,
+    false,
+  );
+  // Predictions dated in the future cannot be verified.
+  assert.equal(
+    predictState(
+      { ...live, predictions_generated_at: "2026-11-03T13:00:00Z" },
+      now,
+    ).available,
+    false,
+  );
+});
+
 test("a carried-forward recommendation stays visible, labelled locked, through the weekend", () => {
   const during = Date.parse("2026-11-07T10:00:00Z");
   const state = predictState(carried(), during);
@@ -201,7 +227,7 @@ test("a carried-forward recommendation stays visible, labelled locked, through t
   const html = predictMarkup(carried(), during);
   assert.match(html, /Round locked/);
   assert.match(html, /prepared before the weekend/);
-  assert.match(html, /Prepared /);
+  assert.match(html, /Predictions last made /);
   assert.match(html, /Your recommended answer sheet/);
   assert.match(html, /predict-picks/);
 });

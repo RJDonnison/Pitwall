@@ -53,18 +53,21 @@ jobs:
           curl -fsSL --retry 3 --max-time 60 \
             "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/forecast.json" \
             -o .f1fantasy/previous-forecast.json
-      - name: Fetch the last published Predict recommendations
-        # Kept on the site from the first verified fetch until the race weekend ends.
+      - name: Fetch the last published Predict questions and predictions
+        # The weekend's questions and the last completed predictions are kept on
+        # the site until the race has finished.
         continue-on-error: true
         run: |
           mkdir -p .f1fantasy
-          curl -fsSL --retry 3 --max-time 60 \
-            "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/predict.json" \
-            -o .f1fantasy/previous-predict.json
+          base="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          curl -fsSL --retry 3 --max-time 60 "$base/predict.json" \
+            -o .f1fantasy/previous-predict.json || true
+          curl -fsSL --retry 3 --max-time 60 "$base/predict-questions.json" \
+            -o .f1fantasy/previous-predict-questions.json || true
       - name: Generate fresh public forecasts
         timeout-minutes: 5
         run: python -m f1fantasy.web_data
-      - name: Generate Predict recommendations once per race weekend
+      - name: Fetch Predict questions once per race weekend and refresh predictions
         timeout-minutes: 5
         run: python -m f1fantasy.web_predict
       - name: Build the static website

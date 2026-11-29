@@ -31,7 +31,7 @@ Forecasts update through practice, pause from qualifying until the scheduled rac
 ### F1 Predict
 
 - **Live question fetching** with EV-based point estimates and risk modelling
-- **One recommendation per race weekend**: the official questions are checked on every publication run until they are available, then the recommendation is kept (read-only once the round locks) until the race has finished and the next round opens
+- **Questions fetched once per race weekend**: the official questions are checked on every publication run until they are available, then kept until the race has finished. Predictions keep refreshing from them until the round locks; the last completed predictions then stay on the page (read-only) until the next round opens
 
 ## Run the website locally
 
