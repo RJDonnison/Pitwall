@@ -1,5 +1,6 @@
 """Predict scoring, point-in-time adapters and full command integration."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from itertools import permutations
@@ -138,6 +139,148 @@ def test_web_predict_locked_and_failed_feeds_do_not_publish_picks(monkeypatch, g
     assert publication["status"] == "unavailable"
     assert "recommendation" not in publication
     assert publication["message"] == "Cannot verify questions"
+
+
+def fresh_publication(monkeypatch, game, now):
+    monkeypatch.setattr(data, "fetch", lambda season: game)
+    monkeypatch.setattr(predict_model, "forecast", lambda *a, **k: forecasts(game))
+    monkeypatch.setattr(predict, "pitstop_forecasts", lambda snapshot: {})
+    return web_predict.build(2099, now=now)
+
+
+def test_web_predict_fetches_once_and_keeps_the_recommendation_all_weekend(
+    monkeypatch, game
+):
+    first_session = datetime(2099, 1, 2, tzinfo=timezone.utc)
+    fresh = fresh_publication(monkeypatch, game, first_session - timedelta(days=1))
+    assert fresh["status"] == "ready" and fresh["recommendation"]
+    assert fresh["last_session_utc"] == game["last_session_utc"]
+    assert fresh["publication_state"]["mode"] == "live"
+
+    monkeypatch.setattr(
+        data, "fetch", lambda season: pytest.fail("must not fetch again")
+    )
+    monkeypatch.setattr(
+        predict, "recommend", lambda *a, **k: pytest.fail("must not forecast again")
+    )
+    # Before the lock, through practice and qualifying, until the last session ends.
+    for offset in (timedelta(hours=-1), timedelta(hours=1), timedelta(hours=23)):
+        kept = web_predict.build(2099, previous=fresh, now=first_session + offset)
+        assert kept["status"] == "ready"
+        assert kept["recommendation"] == fresh["recommendation"]
+        assert kept["questions"] == fresh["questions"]
+        # The original fetch time is retained; only the state explains why.
+        assert kept["fetched_at"] == fresh["fetched_at"]
+        assert kept["publication_state"]["mode"] == "carried_forward"
+        assert kept["publication_state"]["last_updated"] == fresh["fetched_at"]
+        assert kept["publication_state"]["reason"]
+    assert fresh["publication_state"]["mode"] == "live"
+
+
+def test_web_predict_waits_for_the_questions_and_keeps_trying(monkeypatch, game):
+    now = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    calls = []
+
+    def fail(season):
+        calls.append(season)
+        raise DataError("Cannot verify questions")
+
+    monkeypatch.setattr(data, "fetch", fail)
+    waiting = web_predict.build(2099, now=now)
+    assert waiting["status"] == "unavailable"
+    # Nothing unavailable or locked is ever kept: the next run fetches again.
+    assert web_predict.build(2099, previous=waiting, now=now)["status"] == "unavailable"
+    locked = dict(waiting, status="locked", recommendation=None)
+    assert web_predict.build(2099, previous=locked, now=now)["status"] == "unavailable"
+    assert len(calls) == 3
+
+    fresh = fresh_publication(monkeypatch, game, now)
+    assert fresh["status"] == "ready"
+
+
+def test_web_predict_keeps_only_a_current_unfinished_verified_recommendation(
+    monkeypatch, game
+):
+    now = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    fresh = fresh_publication(monkeypatch, game, now)
+    assert web_predict.keepable(fresh, 2099, now)
+    after = datetime(2099, 1, 3, tzinfo=timezone.utc)
+    without_end = {k: v for k, v in fresh.items() if k != "last_session_utc"}
+    for previous, season, at in (
+        (None, 2099, now),
+        ([], 2099, now),
+        (dict(fresh, status="locked"), 2099, now),
+        (dict(fresh, recommendation=None), 2099, now),
+        (dict(fresh, questions=None), 2099, now),
+        (fresh, 2100, now),
+        (without_end, 2099, now),
+        (dict(fresh, last_session_utc="invalid"), 2099, now),
+        (fresh, 2099, after),
+    ):
+        assert not web_predict.keepable(previous, season, at)
+
+
+def test_web_predict_refreshes_only_after_the_race(monkeypatch, game):
+    fresh = fresh_publication(
+        monkeypatch, game, datetime(2099, 1, 1, tzinfo=timezone.utc)
+    )
+    after = datetime(2099, 1, 3, 1, tzinfo=timezone.utc)
+
+    # The feed still shows the finished round: wait rather than republish it.
+    waiting = web_predict.build(2099, previous=fresh, now=after)
+    assert waiting["status"] == "unavailable"
+    assert waiting["publication_state"]["mode"] == "awaiting_next_round"
+    assert "recommendation" not in waiting
+
+    # A feed failure after the race never resurrects the finished round's picks.
+    def fail(season):
+        raise DataError("Cannot verify questions")
+
+    monkeypatch.setattr(data, "fetch", fail)
+    assert web_predict.build(2099, previous=fresh, now=after)["status"] == "unavailable"
+
+    # The next round opens: its recommendation is fetched and made once.
+    following = deepcopy(game)
+    following.update(
+        gameday_id=2,
+        race_id=11,
+        fetched_at=after.isoformat(),
+        first_session_utc=(after + timedelta(days=6)).isoformat(),
+        last_session_utc=(after + timedelta(days=8)).isoformat(),
+    )
+    monkeypatch.setattr(data, "fetch", lambda season: following)
+    refreshed = web_predict.build(2099, previous=fresh, now=after)
+    assert refreshed["status"] == "ready"
+    assert refreshed["gameday_id"] == 2
+    assert refreshed["publication_state"]["mode"] == "live"
+
+
+def test_web_predict_main_keeps_the_previous_publication(monkeypatch, tmp_path, game):
+    # 2099 is in the future for the real clock main() uses.
+    fresh = fresh_publication(
+        monkeypatch, game, datetime(2098, 1, 1, tzinfo=timezone.utc)
+    )
+    previous, output = tmp_path / "previous.json", tmp_path / "predict.json"
+    previous.write_text(json.dumps(fresh))
+    monkeypatch.setattr(
+        data, "fetch", lambda season: pytest.fail("must not fetch again")
+    )
+    monkeypatch.setattr(
+        web_predict.public_history, "repository", lambda *a, **k: nullcontext()
+    )
+    assert (
+        web_predict.main(
+            ["--season", "2099", "--output", str(output), "--previous", str(previous)]
+        )
+        == 0
+    )
+    published = json.loads(output.read_text())
+    assert published["publication_state"]["mode"] == "carried_forward"
+    assert published["recommendation"] == fresh["recommendation"]
+    # A missing or unreadable previous file simply means a fresh fetch.
+    assert web_predict.load_previous(tmp_path / "missing.json") is None
+    (tmp_path / "bad.json").write_text("{")
+    assert web_predict.load_previous(tmp_path / "bad.json") is None
 
 
 def test_podium_assignment_matches_exhaustive_ordered_scores(game):

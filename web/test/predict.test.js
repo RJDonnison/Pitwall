@@ -170,6 +170,74 @@ test("Predict blocks stale, future-dated, locked and elapsed publications", () =
   }
 });
 
+function carried(overrides = {}) {
+  return {
+    ...fixture(),
+    last_session_utc: "2026-11-08T15:00:00Z",
+    publication_state: {
+      mode: "carried_forward",
+      reason: "Produced once per race weekend.",
+      last_updated: "2026-11-03T11:00:00Z",
+    },
+    ...overrides,
+  };
+}
+
+test("a carried-forward weekend recommendation outlives the six-hour snapshot limit", () => {
+  const later = Date.parse("2026-11-05T12:00:00Z");
+  assert.deepEqual(predictState(carried(), later), { available: true });
+  const html = predictMarkup(carried(), later);
+  assert.match(html, /Your recommended answer sheet/);
+  assert.doesNotMatch(html, /Round locked/);
+  // The same age is still rejected for a publication that was not carried forward.
+  assert.equal(predictState(fixture(), later).available, false);
+});
+
+test("a carried-forward recommendation stays visible, labelled locked, through the weekend", () => {
+  const during = Date.parse("2026-11-07T10:00:00Z");
+  const state = predictState(carried(), during);
+  assert.equal(state.available, true);
+  assert.equal(state.locked, true);
+  const html = predictMarkup(carried(), during);
+  assert.match(html, /Round locked/);
+  assert.match(html, /prepared before the weekend/);
+  assert.match(html, /Prepared /);
+  assert.match(html, /Your recommended answer sheet/);
+  assert.match(html, /predict-picks/);
+});
+
+test("once the weekend is over the page awaits the next round instead of showing old picks", () => {
+  const after = Date.parse("2026-11-08T15:00:00Z");
+  const state = predictState(carried(), after);
+  assert.equal(state.available, false);
+  assert.match(state.message, /Waiting for the next round/);
+  assert.doesNotMatch(predictMarkup(carried(), after), /predict-picks/);
+  const awaiting = predictMarkup(
+    {
+      status: "unavailable",
+      message: "The previous round has finished.",
+      publication_state: { mode: "awaiting_next_round" },
+    },
+    now,
+  );
+  assert.match(awaiting, /Waiting for the next round/);
+  assert.match(awaiting, /Awaiting verified inputs/);
+  assert.doesNotMatch(awaiting, /predict-picks/);
+});
+
+test("a carried-forward recommendation still needs verifiable timing", () => {
+  for (const overrides of [
+    { last_session_utc: "invalid" },
+    { last_session_utc: undefined },
+    { fetched_at: "2026-11-04T00:00:00Z" },
+    { first_session_utc: "invalid" },
+  ]) {
+    const publication = carried(overrides);
+    assert.equal(predictState(publication, now).available, false);
+    assert.doesNotMatch(predictMarkup(publication, now), /predict-picks/);
+  }
+});
+
 test("partial predictions keep unsupported reasons visible and label the subtotal", () => {
   const publication = fixture();
   publication.questions.push({
