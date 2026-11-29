@@ -306,8 +306,36 @@ def refresh(document, start_season, season, cutoff):
             print(f"Archived timing {year}/{number}", flush=True)
 
 
+class OpenF1Unavailable(DataError):
+    """OpenF1 refused an unauthenticated request.
+
+    OpenF1 answers 401 to unauthenticated clients while a live session is under
+    way, even for historical endpoints. That is a temporary state, not a fault.
+    """
+
+
 def refresh_stops(document, cutoff):
-    """OpenF1 explicitly separates stop_duration from lane_duration (2024 US+)."""
+    """OpenF1 explicitly separates stop_duration from lane_duration (2024 US+).
+
+    Stationary stops are optional enrichment of already-archived rounds. When
+    OpenF1 is unavailable the stops archived so far are kept and the remaining
+    rounds are retried on the next refresh, so the rest of the history refresh
+    is not lost.
+    """
+    archived = {
+        (r["season"], r["round"]): r for r in document.get("stationary_stops", [])
+    }
+    try:
+        _archive_stops(document, cutoff, archived)
+    except OpenF1Unavailable as exc:
+        print(
+            f"{exc}; stationary stops will be retried on the next refresh",
+            flush=True,
+        )
+    document["stationary_stops"] = [archived[k] for k in sorted(archived)]
+
+
+def _archive_stops(document, cutoff, archived):
     last_request = 0.0
 
     def get(endpoint, **params):
@@ -317,15 +345,17 @@ def refresh_stops(document, cutoff):
         response = requests.get(
             f"https://api.openf1.org/v1/{endpoint}", params=params, timeout=40
         )
+        if response.status_code == 401:
+            raise OpenF1Unavailable(
+                "OpenF1 returned 401 Unauthorized (it restricts unauthenticated "
+                "access during live sessions)"
+            )
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, list):
             raise DataError("OpenF1 did not return historical rows")
         return data
 
-    archived = {
-        (r["season"], r["round"]): r for r in document.get("stationary_stops", [])
-    }
     for year in sorted({r["season"] for r in document["racing"]}):
         sessions = get("sessions", year=year, session_name="Race")
         for record in sorted(
@@ -383,7 +413,6 @@ def refresh_stops(document, cutoff):
                     f"Archived {len(stops)} stationary stops {year}/{record['round']}",
                     flush=True,
                 )
-    document["stationary_stops"] = [archived[k] for k in sorted(archived)]
 
 
 def main(argv=None):
