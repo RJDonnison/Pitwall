@@ -36,7 +36,7 @@ def weekend(sprint=False):
         (28, "paused", ()),
         (40, "paused", ()),
         (49, "paused", ()),
-        (60, "open", ()),
+        (60, "offseason", ()),
     ],
 )
 def test_phase_follows_the_session_clock(hours, state, finished):
@@ -191,7 +191,7 @@ def test_failed_refresh_keeps_the_last_forecast_and_only_unavailable_without_one
         raise DataError("roster not published")
 
     monkeypatch.setattr(web_data, "build", broken)
-    now = T0 + timedelta(hours=60)  # after the race: normal refresh path
+    now = T0 - timedelta(hours=10)  # before the weekend: normal refresh path
     kept = web_data.produce(
         2026, now=now, previous=GOOD, history=None, archive_path=tmp_path / "a"
     )

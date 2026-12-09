@@ -97,7 +97,9 @@ def test_refresh_discards_old_years_before_any_enricher_can_request_them(
     path = fixtures.write(tmp_path, history())
     before = path.read_bytes()
     monkeypatch.setattr(refresh_history.history, "configure_cache", lambda: None)
-    monkeypatch.setattr(refresh_history.history, "historical_features", lambda _: [])
+    monkeypatch.setattr(
+        refresh_history.history, "historical_features", lambda _, **kwargs: []
+    )
 
     def check(year):
         assert year >= 2025

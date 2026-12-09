@@ -28,15 +28,23 @@ def backfill(document: dict, now: datetime, limit: int = LIMIT, loader=None) -> 
     """Fill ``practice_pace`` on up to ``limit`` of the newest records lacking it."""
     loader = loader or racing_data._practice_pace
     done = 0
+    season = document.get("coverage", {}).get(
+        "season",
+        max((r["season"] for r in document.get("racing", [])), default=now.year),
+    )
     for record in sorted(
-        document.get("racing", []), key=lambda r: public_history.date(r["end"]), reverse=True
+        document.get("racing", []),
+        key=lambda r: public_history.date(r["end"]),
+        reverse=True,
     ):
         if done >= limit:
             break
-        if record["season"] < now.year - 2 or not needs_practice(record, now):
+        if record["season"] < season - 2 or not needs_practice(record, now):
             continue
         sprint = "S" in record["sessions"]
-        pace = loader(record["season"], record["round"], "sprint" if sprint else "conventional")
+        pace = loader(
+            record["season"], record["round"], "sprint" if sprint else "conventional"
+        )
         record["practice_pace"] = pace
         record["practice_checked_at"] = now.isoformat()
         done += 1

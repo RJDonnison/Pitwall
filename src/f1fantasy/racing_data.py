@@ -387,14 +387,16 @@ def refresh_stops(document, cutoff):
 
 
 def main(argv=None):
+    from .season import resolve
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history", default=public_history.DEFAULT)
-    parser.add_argument(
-        "--start-season", type=int, default=datetime.now(timezone.utc).year - 2
-    )
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--start-season", type=int)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--stationary-stops", action="store_true")
     args = parser.parse_args(argv)
+    args.season = args.season or resolve(history=args.history)
+    args.start_season = args.start_season or args.season - 2
     with public_history.repository(args.history, update=True) as doc:
         cutoff = datetime.now(timezone.utc)
         refresh(doc, args.start_season, args.season, cutoff)

@@ -15,17 +15,20 @@ from . import (
     practice_archive,
     predict_evidence,
     circuit_info,
+    season,
+    predict_data,
 )
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--output", type=Path, default=public_history.DEFAULT)
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
+    args.season = args.season or season.resolve(now=now, history=args.output)
     history.configure_cache()
-    features = history.historical_features(now)
+    features = history.historical_features(now, season=args.season)
     with public_history.repository(args.output, update=True) as document:
         # Prune before enrichment so discarded seasons cannot trigger downloads.
         public_history.prune(document, args.season)
@@ -41,9 +44,10 @@ def main(argv=None):
         for year in range(args.season - 2, args.season + 1):
             public_history.schedule(year)
         circuit_info.refresh(document, args.season, now)
+        weekends = data.season_weekends(args.season)
         document["fantasy_events"] = {
             str(w.gameday_id): w.last_session.isoformat()
-            for w in data.season_weekends(args.season)
+            for w in weekends
             if w.last_session is not None and w.last_session < now
         }
         document["fantasy"] = {
@@ -60,14 +64,24 @@ def main(argv=None):
         racing_data.refresh(document, args.season - 2, args.season, now)
         practice_archive.backfill(document, now)
         racing_data.refresh_stops(document, now)
-        insights.refresh_pitstops(document, args.season, now)
-        predict_evidence.refresh_observations(document, now)
-        predict_evidence.refresh_facts(document, args.season, now)
+        predict_status = "ready"
+        try:
+            insights.refresh_pitstops(document, args.season, now)
+            predict_evidence.refresh_observations(document, now)
+            predict_evidence.refresh_facts(document, args.season, now)
+        except predict_data.SeasonNotOpen:
+            predict_status = "season_not_open"
         # This exercises the actual upcoming-venue/session/chip inputs, not an
         # unrelated bulk download. Existing completed racing rows are reused.
-        result = web_data.build(args.season)
+        phase = web_data.weekend_phase.phase(weekends, now)
+        result = (
+            web_data.season_end(args.season, weekends, now)
+            if not weekends or phase.state == web_data.weekend_phase.OFFSEASON
+            else web_data.build(args.season)
+        )
         document["coverage"] = {
             "season": args.season,
+            "predict": predict_status,
             "next_gameday": result["price_gameday_id"],
             "race_records": len(document["racing"]),
             "session_scores": len(document["scores"]),

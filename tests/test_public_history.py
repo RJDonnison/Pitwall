@@ -155,12 +155,20 @@ def test_bundled_archive_has_public_inputs_and_no_credentials():
 
 
 @pytest.mark.parametrize("cached", [False, True])
+@pytest.mark.parametrize("predict_open", [False, True])
 def test_updater_preserves_bundled_features_without_a_runner_cache(
-    tmp_path, monkeypatch, cached
+    tmp_path, monkeypatch, cached, predict_open
 ):
     from f1fantasy import refresh_history as updater
 
-    now = datetime.now(timezone.utc)
+    now = datetime(2027, 1, 1, 0, 17, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(updater, "datetime", Clock)
     original = {
         "year": now.year,
         "round": 1,
@@ -177,10 +185,17 @@ def test_updater_preserves_bundled_features_without_a_runner_cache(
     monkeypatch.setattr(
         updater.history,
         "historical_features",
-        lambda _: [replacement] if cached else [],
+        lambda _, **kwargs: [replacement] if cached else [],
     )
     monkeypatch.setattr(archive, "schedule", lambda _: None)
     monkeypatch.setattr(updater.circuit_info, "refresh", lambda *args: None)
+
+    def pitstops(*args):
+        if not predict_open:
+            raise updater.predict_data.SeasonNotOpen("Predict still on 2026")
+
+    monkeypatch.setattr(updater.insights, "refresh_pitstops", pitstops)
+    monkeypatch.setattr(updater.practice_archive, "backfill", lambda *args: None)
     monkeypatch.setattr(updater.data, "season_weekends", lambda _: [])
     monkeypatch.setattr(updater.predict_model, "_history", lambda *a: [])
     enriched = []
@@ -210,9 +225,17 @@ def test_updater_preserves_bundled_features_without_a_runner_cache(
     assert enriched == [
         (now.year - 2, now.year),
         "stationary",
-        "predict_races",
-        ("predict_facts", now.year),
-    ]
+    ] + (
+        [
+            "predict_races",
+            ("predict_facts", now.year),
+        ]
+        if predict_open
+        else []
+    )
     updated = json.loads(path.read_text())
     assert updated["features"] == [replacement if cached else original]
     assert updated["coverage"]["telemetry_summaries"] == 1
+    assert updated["coverage"]["predict"] == (
+        "ready" if predict_open else "season_not_open"
+    )

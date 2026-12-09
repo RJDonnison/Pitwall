@@ -16,6 +16,10 @@ from .data import DataError
 BASE = "https://f1predict.formula1.com"
 
 
+class SeasonNotOpen(DataError):
+    """Predict still publishes a different season from Fantasy."""
+
+
 def utc(value):
     try:
         result = datetime.fromisoformat(str(value).replace("Z", "+00:00"))

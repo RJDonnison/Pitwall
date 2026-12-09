@@ -321,19 +321,20 @@ def cache_status(root: Path = DEFAULT_CACHE) -> dict[int, int]:
 
 
 def historical_features(
-    cutoff: datetime, root: Path = DEFAULT_CACHE
+    cutoff: datetime, root: Path = DEFAULT_CACHE, *, season: int | None = None
 ) -> list[dict[str, Any]]:
     """Read cached features from the three relevant seasons before a weekend."""
     from .public_history import features as archived_features
 
-    stored = archived_features(cutoff)
+    stored = archived_features(cutoff, season=season)
     if stored is not None:
         return stored
     directory = root / "features" / f"v{SCHEMA}"
     if not directory.exists():
         return []
     features = []
-    for year in range(cutoff.year - 2, cutoff.year + 1):
+    season = season if season is not None else cutoff.year
+    for year in range(season - 2, season + 1):
         for path in sorted((directory / str(year)).glob("*.json")):
             try:
                 number, session = map(int, path.stem.split("-"))

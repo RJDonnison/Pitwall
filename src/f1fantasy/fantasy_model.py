@@ -442,7 +442,9 @@ def main(argv=None):
     from .data import snapshot
 
     with public_history.repository(args.history):
-        live, weekends = snapshot(datetime.now(timezone.utc).year)
+        from .season import resolve
+
+        live, weekends = snapshot(resolve())
         result = report(
             live.assets, min(datetime.now(timezone.utc), weekends[0].first_session)
         )

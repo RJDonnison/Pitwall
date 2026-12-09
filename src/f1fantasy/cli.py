@@ -695,7 +695,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = CLIParser(
         description="F1 Fantasy team planner and manual account management"
     )
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--account-dir", type=Path, default=DEFAULT_ACCOUNT)
     commands = parser.add_subparsers(
@@ -938,6 +938,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
         return 2
     try:
+        if args.season is None:
+            from .season import resolve
+
+            args.season = resolve()
         if args.command == "predict":
             from .predict_cli import command as predict_command
 

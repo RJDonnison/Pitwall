@@ -38,7 +38,7 @@ def test_similar_track_teammate_form_adjusts_sprint_and_race(monkeypatch):
         record("Baku", 270, 2025, 1),
     ]
     monkeypatch.setattr(
-        telemetry_model, "historical_features", lambda cutoff, root: records
+        telemetry_model, "historical_features", lambda cutoff, root, **kwargs: records
     )
     monkeypatch.setattr(
         telemetry_model.fastf1, "get_event", lambda *_: {"Location": "Monaco"}
@@ -59,5 +59,7 @@ def test_without_prior_visit_telemetry_model_keeps_baseline(monkeypatch):
         False,
         False,
     )
-    monkeypatch.setattr(telemetry_model, "historical_features", lambda cutoff, root: [])
+    monkeypatch.setattr(
+        telemetry_model, "historical_features", lambda cutoff, root, **kwargs: []
+    )
     assert telemetry_model.adjustments((), [target]) == {}

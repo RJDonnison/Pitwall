@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from . import predict, predict_data, public_history
+from . import predict, predict_data, public_history, season as game_season
 from .data import DataError
 
 
@@ -56,11 +56,12 @@ def build(season, *, telemetry=True):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--output", type=Path, default=Path("web/public/predict.json"))
     parser.add_argument("--history", type=Path, default=public_history.DEFAULT)
     parser.add_argument("--no-telemetry", action="store_true")
     args = parser.parse_args(argv)
+    args.season = args.season or game_season.resolve(history=args.history)
     with public_history.repository(args.history):
         payload = build(args.season, telemetry=not args.no_telemetry)
     args.output.parent.mkdir(parents=True, exist_ok=True)

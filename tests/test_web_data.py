@@ -119,7 +119,7 @@ def test_missing_empirical_history_disables_chips_instead_of_zero_imputation(
 
 
 def test_failed_refresh_without_any_previous_forecast_is_unavailable(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, public
 ):
     path = tmp_path / "forecast.json"
     path.write_text('{"status":"ready"}')
@@ -128,7 +128,10 @@ def test_failed_refresh_without_any_previous_forecast_is_unavailable(
         raise DataError("Live roster not verified")
 
     monkeypatch.setattr(web_data, "build", failed)
-    assert web_data.main(["--output", str(path)]) == 0
+    monkeypatch.setattr(
+        web_data.data, "season_weekends", lambda _: web_data.data.snapshot(2026)[1]
+    )
+    assert web_data.main(["--season", "2026", "--output", str(path)]) == 0
     assert json.loads(path.read_text())["status"] == "unavailable"
 
 

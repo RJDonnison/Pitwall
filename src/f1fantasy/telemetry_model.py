@@ -39,7 +39,9 @@ def adjustments(
         return {}
     from .history import DEFAULT_CACHE
 
-    records = historical_features(weekends[0].first_session, root or DEFAULT_CACHE)
+    records = historical_features(
+        weekends[0].first_session, root or DEFAULT_CACHE, season=weekends[0].season
+    )
     eligible = [
         r
         for r in records

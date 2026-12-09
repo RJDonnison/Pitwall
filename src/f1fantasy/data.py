@@ -107,6 +107,10 @@ def _timestamp(value: str) -> datetime:
 def season_weekends(season: int) -> list[Weekend]:
     """Return scheduled race weekends, including earlier completed rounds."""
     fixtures = _get_json("v2/schedule/raceday_en.json").get("fixtures")
+    return _weekends(fixtures, season)
+
+
+def _weekends(fixtures, season):
     if not isinstance(fixtures, list):
         raise DataError("Fantasy schedule has no fixtures")
     groups: dict[int, list[dict[str, Any]]] = {}

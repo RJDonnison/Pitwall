@@ -19,6 +19,7 @@ from . import (
     accuracy,
     practice as practice_model,
     weekend_phase,
+    season as game_season,
 )
 from .chips import (
     CHIPS,
@@ -338,6 +339,25 @@ def carry_forward(previous, phase, reason):
     return carried
 
 
+def season_end(season, weekends, now):
+    complete = bool(weekends)
+    return {
+        "schema_version": 1,
+        "status": "season_complete" if complete else "calendar_not_published",
+        "season": season,
+        "generated_at": now.isoformat(),
+        "price_gameday_id": None,
+        "rounds": [],
+        "publication_state": {
+            **weekend_phase.Phase(weekend_phase.OFFSEASON, None).describe(),
+            "mode": "offseason",
+            "label": "The season is complete. Forecasts resume when the next Fantasy calendar opens."
+            if complete
+            else "The Fantasy calendar has not been published yet.",
+        },
+    }
+
+
 def produce(season, *, now, previous, history, archive_path, telemetry=True):
     """Fresh forecast when the weekend phase allows it, otherwise the last good one.
 
@@ -347,7 +367,8 @@ def produce(season, *, now, previous, history, archive_path, telemetry=True):
     """
     phase = weekend_phase.Phase(weekend_phase.OPEN, None)
     try:
-        phase = weekend_phase.phase(data.season_weekends(season), now)
+        weekends = data.season_weekends(season)
+        phase = weekend_phase.phase(weekends, now)
     except (data.DataError, OSError, ValueError) as exc:
         reason = f"Cannot verify the prediction refresh window: {exc}"
         if previous:
@@ -358,6 +379,8 @@ def produce(season, *, now, previous, history, archive_path, telemetry=True):
             "generated_at": now.isoformat(),
             "message": reason,
         }
+    if not weekends or phase.state == weekend_phase.OFFSEASON:
+        return season_end(season, weekends, now)
     if phase.state == weekend_phase.PAUSED:
         reason = "Predictions are paused from qualifying until the race finishes."
         if previous:
@@ -389,7 +412,7 @@ def produce(season, *, now, previous, history, archive_path, telemetry=True):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--output", type=Path, default=Path("web/public/forecast.json"))
     parser.add_argument("--no-telemetry", action="store_true")
     parser.add_argument("--history", type=Path, default=public_history.DEFAULT)
@@ -401,6 +424,7 @@ def main(argv=None):
         help="last published forecast.json, kept on the site when no new one can be made",
     )
     args = parser.parse_args(argv)
+    args.season = args.season or game_season.resolve(history=args.history)
     payload = produce(
         args.season,
         now=datetime.now(timezone.utc),

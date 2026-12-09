@@ -1,18 +1,18 @@
 """Prune unused public history and first forecasts without downloading inputs."""
 
 import argparse
-from datetime import datetime, timezone
 from pathlib import Path
 
-from . import forecast_archive, public_history
+from . import forecast_archive, public_history, season as game_season
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--history", type=Path, default=public_history.DEFAULT)
     parser.add_argument("--forecasts", type=Path, default=forecast_archive.DEFAULT)
     args = parser.parse_args(argv)
+    args.season = args.season or game_season.resolve(history=args.history)
     archive = forecast_archive.load(args.forecasts)
     with public_history.repository(args.history, update=True) as document:
         removed = public_history.prune(document, args.season)

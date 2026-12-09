@@ -276,13 +276,20 @@ def save_racing(row):
         rows.append(row)
 
 
-def features(cutoff):
+def features(cutoff, *, season=None):
     source = current()
     if source is None or source["update"]:
         return None
+    season = (
+        season
+        if season is not None
+        else min(
+            cutoff.year,
+            source["document"].get("coverage", {}).get("season", cutoff.year),
+        )
+    )
     return [
         r
         for r in source["document"]["features"]
-        if cutoff.year - 2 <= r["year"] <= cutoff.year
-        and date(r["completed_at"]) < cutoff
+        if season - 2 <= r["year"] <= season and date(r["completed_at"]) < cutoff
     ]

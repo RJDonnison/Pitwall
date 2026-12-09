@@ -22,7 +22,9 @@ def refresh_pitstops(document, season, cutoff):
     """Archive finalized official stationary-stop winners with publication dates."""
     config = predict_data.get("apps/web_config.json")
     if int(config["currentSeasonYear"]) != season:
-        raise DataError("Pit-stop source season disagrees with requested season")
+        raise predict_data.SeasonNotOpen(
+            "Pit-stop source season disagrees with requested season"
+        )
     fixtures = predict_data.value(predict_data.get("schedule/raceday_en.json"))
     days = sorted(
         {

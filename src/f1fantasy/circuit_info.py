@@ -263,10 +263,13 @@ def lookup(weekend):
 
 
 def main(argv=None):
+    from .season import resolve
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season", type=int, default=datetime.now(timezone.utc).year)
+    parser.add_argument("--season", type=int)
     parser.add_argument("--history", type=Path, default=public_history.DEFAULT)
     args = parser.parse_args(argv)
+    args.season = args.season or resolve(history=args.history)
     with public_history.repository(args.history, update=True) as document:
         refresh(document, args.season, datetime.now(timezone.utc))
     return 0
