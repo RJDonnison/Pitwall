@@ -6,6 +6,22 @@ from f1fantasy.data import Asset, Snapshot, Weekend
 from f1fantasy.projections import Estimate
 
 
+def test_local_chip_inventory_does_not_resolve_a_live_season(
+    monkeypatch, capsys, tmp_path
+):
+    from f1fantasy import season
+
+    def offline():
+        raise AssertionError("Offline chip reference must not fetch the calendar")
+
+    monkeypatch.setattr(season, "resolve", offline)
+    assert (
+        cli.main(["--state", str(tmp_path / "absent.json"), "chips", "--no-account"])
+        == 0
+    )
+    assert capsys.readouterr().out
+
+
 def test_cli_import_and_recommendation(tmp_path, monkeypatch, capsys):
     assets = tuple(
         [

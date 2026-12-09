@@ -938,7 +938,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
         return 2
     try:
-        if args.season is None:
+        needs_season = args.command not in {"clear-team", "preload"} and (
+            args.command != "chips" or args.account or args.final_fix
+        )
+        if args.season is None and needs_season:
             from .season import resolve
 
             args.season = resolve()
