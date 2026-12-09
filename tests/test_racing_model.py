@@ -403,13 +403,29 @@ def test_recent_race_with_missing_timing_is_retried_not_archived(monkeypatch):
     assert saved == []  # not archived with permanent holes; the next run retries
 
 
-def test_old_race_with_missing_timing_is_archived_as_it_is(monkeypatch):
+def test_old_race_with_missing_timing_is_visible_and_remains_retryable(
+    monkeypatch, capsys
+):
     from datetime import datetime, timedelta, timezone
 
     now = datetime(2026, 11, 2, tzinfo=timezone.utc)
     saved = _refresh_setup(
         monkeypatch, now - timedelta(days=30), UnloadedSession(_results())
     )
-    racing_data.refresh({}, 2026, 2026, now)
+    document = {}
+    racing_data.refresh(document, 2026, 2026, now)
     assert len(saved) == 1
     assert saved[0]["session_context"]["R"]["regime"] == "unknown"
+    assert saved[0]["timing_schema"] is None
+    assert document["coverage"]["timing_gaps"] == [
+        {"season": 2026, "round": 1, "sessions": ["Q", "R"]}
+    ]
+    assert "WARNING" in capsys.readouterr().out
+    saved[0]["timing_schema"] = (
+        racing_data.VERSION
+    )  # legacy schema stamp must not suppress repair
+    monkeypatch.setattr(
+        racing_data.public_history, "racing_record", lambda *a: saved[0]
+    )
+    racing_data.refresh(document, 2026, 2026, now)
+    assert len(saved) == 2

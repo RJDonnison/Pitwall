@@ -217,8 +217,20 @@ def _practice_pace(year, number, fmt):
     return archived
 
 
+def timing_gaps(record):
+    """Sessions lacking the pace coverage needed by the racing model."""
+    return [
+        kind
+        for kind in ("Q", "R")
+        if not record["sessions"].get(kind)
+        or sum(row.get("pace_gap_pct") is not None for row in record["sessions"][kind])
+        < len(record["sessions"][kind]) / 2
+    ]
+
+
 def refresh(document, start_season, season, cutoff):
     history.configure_cache()
+    gaps = []
     for year in range(start_season, season + 1):
         schedule = public_history.schedule(year)
         for _, event in schedule.iterrows():
@@ -227,7 +239,11 @@ def refresh(document, start_season, season, cutoff):
                 continue
             number = int(event["RoundNumber"])
             old = public_history.racing_record(year, number, cutoff)
-            if old is not None and old.get("timing_schema") == VERSION:
+            if (
+                old is not None
+                and old.get("timing_schema") == VERSION
+                and not timing_gaps(old)
+            ):
                 for rows in old["sessions"].values():
                     for row in rows:
                         row["retirement_cause"] = cause(row["status"])
@@ -262,7 +278,7 @@ def refresh(document, start_season, season, cutoff):
                 laps = loaded_laps(session)
                 # Timing and weather can arrive after results. A recent race whose
                 # timing is still missing is retried on the next run instead of being
-                # archived with permanent holes; an old one is archived as it is.
+                # archived with permanent holes; older gaps are recorded and retried.
                 if (
                     laps is None or loaded(session, "weather_data") is None
                 ) and cutoff - end < TIMING_PATIENCE:
@@ -299,11 +315,21 @@ def refresh(document, start_season, season, cutoff):
                     flush=True,
                 )
                 continue
+            missing = timing_gaps(record)
+            if missing:
+                record["timing_schema"] = None
+                gaps.append({"season": year, "round": number, "sessions": missing})
+                print(
+                    f"WARNING: {year}/{number} archived beyond seven-day patience without timing for {', '.join(missing)}; will retry",
+                    flush=True,
+                )
             # Practice pace is archived for new rounds so the practice weights can
             # be fitted by model_compare once enough rounds carry it.
             record["practice_pace"] = _practice_pace(year, number, fmt)
             public_history.save_racing(record)
             print(f"Archived timing {year}/{number}", flush=True)
+    document.setdefault("coverage", {})["timing_gaps"] = gaps
+    document["coverage"]["race_records"] = len(document.get("racing", []))
 
 
 def refresh_stops(document, cutoff):
