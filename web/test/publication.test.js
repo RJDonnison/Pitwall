@@ -2,6 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { prepare, bannerText, planningPaused } from "../src/publication.js";
 import { validateDataset } from "../src/optimizer.js";
+import { offseasonMarkup } from "../src/season-recap.js";
+
+test("offseason publications bypass team validation and preserve a proper empty state", () => {
+  for (const status of ["season_complete", "calendar_not_published"]) {
+    const data = prepare({ schema_version: 1, season: 2026, status });
+    assert.deepEqual(data.rounds, []);
+    assert.match(
+      offseasonMarkup(data),
+      status === "season_complete"
+        ? /chequered flag/
+        : /Waiting for the calendar/,
+    );
+    assert.doesNotMatch(offseasonMarkup(data), /Forecasts unavailable/);
+  }
+});
+
+test("a publication with only finished rounds becomes a season-complete view", () => {
+  const data = forecast();
+  const end = Math.max(
+    ...data.rounds.map((r) => Date.parse(r.last_session_utc)),
+  );
+  assert.equal(prepare(data, end + 1).status, "season_complete");
+});
 
 const HOUR = 3600000;
 function forecast({ generatedAgo = 0, rounds, state } = {}) {

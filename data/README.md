@@ -27,13 +27,13 @@ python -m f1fantasy.model_compare
 python -m f1fantasy.model_fit
 ```
 
-`refresh_history` is the only publication path that downloads missing completed sessions. It writes `history.json` through a temporary file, so a failed refresh leaves the previous committed dataset intact. Website publication reads the committed history without downloading gaps and fails closed when required records are missing or malformed.
+`refresh_history` downloads missing completed sessions for the rolling model inputs. It writes `history.json` through a temporary file, so a failed refresh leaves the previous committed dataset intact. The standalone completed-season snapshot can also fetch final public result summaries. Website publication reads the committed history without downloading gaps and fails closed when required records are missing or malformed.
 
 The **Refresh public history** workflow runs the updater, prunes unused history and first forecasts, and checks the publication path before committing the two archives. The Pages workflow reads that history, generates current Fantasy and Predict publications, and captures only the first eligible pre-weekend forecast for a round within the retention window. The **Fit model parameters** workflow runs after a successful history refresh. Each fitted family can move by at most one neighboring parameter step when the older folds, recent holdout and full paired sample pass the fit gates. When settings change, the workflow also refreshes `racing-evaluation.json`.
 
 ## Freshness and chronology
 
-Every historical observation must precede the forecast cutoff. Completed-session records are reused instead of downloaded again. Recent racing records with missing timing are retried rather than archived immediately with permanent gaps, and practice pace is backfilled for at most three recent eligible races per refresh.
+Every historical observation must precede the forecast cutoff. Complete session records are reused instead of downloaded again. Racing records with missing timing are retried, including records beyond the seven-day patience window, and practice pace is backfilled for at most three recent eligible races per refresh. `coverage.timing_gaps` lists archived races with insufficient qualifying or race pace coverage; overdue incomplete records produce a warning and retain an unset timing schema.
 
 The retained model window is the selected season and the two preceding seasons. In 2027, pruning removes 2024 calendars, session scores, racing and telemetry summaries, stationary-stop observations, Predict race-control and pit-stop labels, and first-publication forecasts. Unreferenced historical Fantasy feeds are also removed. First publications inside the window remain immutable. The complete all-time GP winner facts are retained because questions about a new winner at a venue need that history; static evaluation reports and fitted settings are not rewritten by pruning.
 
@@ -50,6 +50,45 @@ Publication and history commands default to the season of the earliest unfinishe
 Current Fantasy prices, active roster, schedule and Statistics are fetched afresh. Recorded round prices are used only for Garage sparklines. They are not future-price predictions or a fallback for current prices. Missing price history is shown as unavailable rather than synthesized.
 
 For an upstream correction to an already archived race, remove the affected racing record and rerun the updater. Do not edit evaluation numbers or fitted settings by hand.
+
+## Completed-season snapshots and recap
+
+Before the Fantasy feed reuses gameday IDs, preserve its completed public scores,
+prices and calendar, race summaries and immutable forward forecasts:
+
+```sh
+python -m f1fantasy.season_archive --season 2026
+python -m f1fantasy.season_recap --season 2026
+```
+
+These write `season-archive/2026.json` and `season-archive/2026-recap.json`.
+The snapshot refuses unfinished calendars and missing or unverifiable Fantasy
+scores. Results can be final before lap timing is available; missing timing is
+recorded explicitly. The history updater refuses rollover until the previous
+snapshot contains the Fantasy events, scores and prices it would overwrite.
+Snapshots are preserved separately from the rolling three-season model window.
+
+The recap contains verified final championships, race winners and qualifying
+P1s, Fantasy points and observed price changes, a **retrospective walk-forward
+replay**, and a separate list of real first-publication forecasts. The replay
+runs archived rounds using strictly earlier results and compares paired errors
+with the last three completed same-format weekends. It excludes telemetry,
+weather and practice adjustments; it is a model variant, not a reconstruction
+of forecasts issued at the time. The committed 2026 recap has 23 replay rounds
+and **three** real forward forecasts; five observations are not present in the
+immutable archive.
+
+`web_data` copies an existing committed recap beside its generated publication.
+Pages serves that static file without regenerating retrospective results. A
+completed season shows the recap, or a season-complete panel until one is
+published, while preserving locally saved teams.
+
+After repairing timing, run `python -m f1fantasy.model_fit --force`. A successful
+command is not proof of timing completeness: check `racing_model.timed(records)`
+and the fit's `last_race`. The December 9 local repair still lacked timing for
+rounds 19–23; round 23 remained inside the patience window, and the forced fit
+stayed at 2026/19. Remote workflow logs and manual Actions/deployment checks
+require an authenticated GitHub CLI session.
 
 ## Qualifying model selection
 

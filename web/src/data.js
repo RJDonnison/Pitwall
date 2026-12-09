@@ -1,4 +1,4 @@
-import { prepare } from "./publication.js";
+import { prepare, offseason } from "./publication.js";
 
 const CACHE_KEY = "pitwall:last-forecast";
 
@@ -33,13 +33,26 @@ export async function fetchDataset() {
       );
     const json = await response.json();
     const dataset = prepare(json);
-    writeCache(json);
+    if (offseason(dataset) && dataset.recap_url) {
+      try {
+        const response = await fetch(new URL(dataset.recap_url, url), {
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Recap not published");
+        const recap = await response.json();
+        if (recap.schema === 1 && recap.season === dataset.season)
+          dataset.recap = recap;
+      } catch {
+        dataset.recap_unavailable = true;
+      }
+    }
+    writeCache(offseason(dataset) ? dataset : json);
     return dataset;
   } catch (error) {
     failure = error;
   }
   const cached = readCache();
-  if (cached?.status === "ready") {
+  if (cached?.status === "ready" || offseason(cached)) {
     try {
       return prepare({
         ...cached,

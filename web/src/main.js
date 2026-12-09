@@ -3,7 +3,8 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./style.css";
-import { bannerText, planningPaused } from "./publication.js";
+import { bannerText, planningPaused, offseason } from "./publication.js";
+import { offseasonMarkup } from "./season-recap.js";
 import "./insight-visuals.css";
 import "./participant-browser.css";
 import "./accuracy.css";
@@ -145,7 +146,7 @@ const team = () => profiles[active];
 function save() {
   // Re-measure each team's cash against the current prices on every change, so a
   // manual budget or roster edit is what the next price update is applied to.
-  if (dataset)
+  if (dataset && !offseason(dataset))
     profiles = profiles.map((t) => (t ? rollBudget(dataset, t).team : t));
   try {
     localStorage.setItem("pitwall-teams-v1", JSON.stringify(profiles));
@@ -168,7 +169,12 @@ function invalidate() {
 }
 function queuePlan() {
   clearTimeout(planningTimer);
-  if (!dataset || planningPaused(dataset) || team().selected.length !== 7)
+  if (
+    !dataset ||
+    offseason(dataset) ||
+    planningPaused(dataset) ||
+    team().selected.length !== 7
+  )
     return;
   planningTimer = setTimeout(plan, 700);
 }
@@ -287,7 +293,8 @@ function shell() {
   route({ scroll: true });
 }
 function render() {
-  $("#new-team").disabled = busy || !dataset || planningPaused(dataset);
+  $("#new-team").disabled =
+    busy || !dataset || offseason(dataset) || planningPaused(dataset);
   $("#new-team").title =
     "Replace this slot's roster with the best next-round lineup within its budget, including the 2× Boost. Available chips are kept for season planning.";
   const focused = document.activeElement?.id;
@@ -313,6 +320,35 @@ function render() {
     $("#settings").innerHTML = message;
     return;
   }
+  $("#team-switch").disabled = offseason(dataset);
+  if (offseason(dataset)) {
+    $("#header-cap").textContent = `${dataset.season} · Season archive`;
+    $("#state-banner").hidden = true;
+    $("#publication-status").textContent =
+      dataset.status === "calendar_not_published"
+        ? "Calendar not published"
+        : "Season complete";
+    $("#model-accuracy").textContent =
+      "Replay and forward forecasts are reported separately.";
+    $("#publication-window").textContent =
+      "Planning resumes when the next Fantasy calendar opens.";
+    $("#strategy").innerHTML = offseasonMarkup(dataset);
+    for (const id of [
+      "market-list",
+      "profile-cards",
+      "allocation",
+      "roster-board",
+    ])
+      $(`#${id}`).innerHTML = "";
+    $("#settings").innerHTML =
+      '<div class="panel welcome"><h2>Teams saved for next season</h2><p>Team editing resumes when the next Fantasy calendar opens. Your existing teams have been preserved.</p></div>';
+    $("#asset-registry").hidden = true;
+    $("#planning-status").textContent = "Off-season · planning paused";
+    $("#insights").innerHTML =
+      '<div class="panel welcome"><h2>The season in review</h2><p>Return to <a href="#strategy">Strategy</a> for the season archive and model evidence.</p></div>';
+    return;
+  }
+  $("#asset-registry").hidden = false;
   const t = team(),
     chosen = dataset.assets.filter((a) => t.selected.includes(a.id)),
     cost = total(chosen.map((a) => a.price_tenths_m));
@@ -584,6 +620,7 @@ function renderInsights() {
 }
 function acceptDataset(fresh) {
   dataset = fresh;
+  if (offseason(dataset)) return;
   loadParticipantMedia(fresh).then((changed) => {
     if (!changed || dataset !== fresh) return;
     render();
@@ -638,6 +675,7 @@ async function plan({ fill = false } = {}) {
   if (
     busy ||
     !dataset ||
+    offseason(dataset) ||
     planningPaused(dataset) ||
     (!fill && team().selected.length !== 7)
   )

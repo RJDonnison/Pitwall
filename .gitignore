@@ -13,4 +13,5 @@ web/node_modules/
 web/dist/
 web/public/forecast.json
 web/public/predict.json
+web/public/season-archive/
 scripts/

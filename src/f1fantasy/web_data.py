@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -434,6 +435,12 @@ def main(argv=None):
         telemetry=not args.no_telemetry,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    recap = args.history.parent / "season-archive" / f"{args.season}-recap.json"
+    if payload["status"] == "season_complete" and recap.exists():
+        destination = args.output.parent / "season-archive" / recap.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(recap, destination)
+        payload["recap_url"] = f"season-archive/{recap.name}"
     args.output.write_text(
         json.dumps(payload, allow_nan=False, separators=(",", ":")) + "\n"
     )

@@ -4,6 +4,57 @@
   gap: 24px;
   margin: 24px 0;
 }
+
+.season-recap {
+  max-width: 100%;
+  min-width: 0;
+}
+.season-recap h1 {
+  font-size: clamp(2rem, 5vw, 4rem);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  margin: 16px 0 24px;
+}
+.season-recap > section,
+.season-recap > aside {
+  margin-top: 48px;
+}
+.season-recap p {
+  max-width: 76ch;
+  line-height: 1.7;
+}
+.season-recap details {
+  border-block-end: 1px solid var(--outline-variant, #deded9);
+  padding: 16px 0;
+}
+.season-recap summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 0;
+  font-weight: 600;
+}
+.season-recap .accuracy-table:focus-visible,
+.season-recap summary:focus-visible {
+  outline: 2px solid var(--primary, #760009);
+  outline-offset: 4px;
+}
+.season-recap caption {
+  text-align: start;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.season-recap .accuracy-table {
+  max-width: 100%;
+}
+.season-recap .accuracy-table td:first-child {
+  white-space: normal;
+  min-width: 8rem;
+}
+@media (max-width: 480px) {
+  .season-recap .accuracy-cards {
+    grid-template-columns: 1fr;
+  }
+}
 .accuracy-card {
   background: var(--surface-container-low, #f3f3f2);
   padding: 20px;

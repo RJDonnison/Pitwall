@@ -6,6 +6,9 @@ import {
 
 const SIX_HOURS = 6 * 3600000;
 
+export const offseason = (data) =>
+  ["season_complete", "calendar_not_published"].includes(data?.status);
+
 // Keep the current weekend visible until its final session ends. Planning has
 // its own stricter validation: displaying a forecast does not reopen the game.
 function openRounds(data, now) {
@@ -23,6 +26,26 @@ function openRounds(data, now) {
 // as such and still displayed. Only a forecast that is structurally unusable fails.
 export function prepare(json, now = Date.now()) {
   let data = json;
+  if (offseason(data)) {
+    if (data.schema_version !== 1 || !Number.isInteger(data.season))
+      throw new Error("Invalid offseason publication.");
+    return { ...data, rounds: [] };
+  }
+  if (
+    data?.status === "ready" &&
+    data.rounds?.length &&
+    data.rounds.every(
+      (r) =>
+        Number.isFinite(Date.parse(r.last_session_utc)) &&
+        Date.parse(r.last_session_utc) < now,
+    )
+  )
+    return {
+      ...data,
+      status: "season_complete",
+      rounds: [],
+      publication_state: { state: "offseason", mode: "offseason" },
+    };
   const age = now - Date.parse(data?.generated_at);
   if (
     data?.status === "ready" &&

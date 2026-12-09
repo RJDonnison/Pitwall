@@ -2,7 +2,7 @@ import { esc } from "./views.js";
 
 const number = (n) => (Number.isFinite(n) ? n.toFixed(1) : "Unavailable");
 
-function errorPlot(rows) {
+export function errorPlot(rows) {
   const values = rows
     .flatMap((r) => [
       r.predicted,
