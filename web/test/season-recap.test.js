@@ -46,3 +46,32 @@ test("missing portraits and replay observations preserve names and an explicit e
   assert.match(html, /Replay comparison unavailable/);
   assert.doesNotMatch(html, /NaN|undefined/);
 });
+
+test("complete recap lists scroll independently and championship aliases retain portraits", () => {
+  const html = offseasonMarkup({ season: recap.season, recap });
+  assert.match(html, /<h1>Season settled\.<\/h1>/);
+  assert.doesNotMatch(
+    html,
+    /<summary>(?:Final championship|All |Every price|Round-by-round)/,
+  );
+  for (const [title, count] of [
+    ["Drivers’ standings", 25],
+    ["Constructors’ standings", 11],
+  ]) {
+    const content = html
+      .split(`aria-label="${title}" tabindex="0">`)[1]
+      .split("</ol>")[0];
+    assert.equal((content.match(/<li /g) || []).length, count);
+    for (const name of title.startsWith("Drivers")
+      ? ["Liam Lawson", "Andrea Kimi Antonelli"]
+      : ["Red Bull", "RB F1 Team", "Alpine F1 Team", "Cadillac F1 Team"]) {
+      const entry = content
+        .split("<li ")
+        .find((row) => row.includes(`>${name}</span>`));
+      assert.match(entry, /<img /);
+    }
+  }
+  assert.match(html, /<p>442\.0 pts · 10 wins<\/p>/);
+  assert.match(html, /<p>736\.0 pts · 13 wins<\/p>/);
+  assert.doesNotMatch(html, /recap-win-count/);
+});

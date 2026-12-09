@@ -76,11 +76,19 @@
   width: 144px;
   height: 144px;
 }
-.recap-win-count {
-  margin: 0;
-  text-align: end;
+.recap-scroll {
+  max-height: 32rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-inline-end: 12px;
+}
+.recap-scroll:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 4px;
+}
+.recap-scroll-hint {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.75rem;
 }
 .recap-ranking {
   min-width: 0;
@@ -130,6 +138,7 @@
 }
 .recap-portrait .car-photo {
   object-fit: contain;
+  object-position: center;
 }
 .recap-rank-body {
   min-width: 0;
@@ -177,11 +186,6 @@
 .recap-error-list small {
   font-size: 0.75rem;
   color: var(--muted);
-}
-.recap-price-ranks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 32px;
 }
 .recap-results {
   display: grid;
@@ -293,7 +297,6 @@
 @media (max-width: 760px) {
   .recap-champions,
   .recap-chart-columns,
-  .recap-price-ranks,
   .recap-error-list {
     grid-template-columns: 1fr;
   }
@@ -316,6 +319,9 @@
   }
 }
 @media (max-width: 380px) {
+  .recap-results {
+    grid-template-columns: 1fr;
+  }
   .recap-champion .champion-banner {
     flex-direction: column;
     text-align: center;

@@ -141,7 +141,10 @@ export function championBanner(dataset, row, population) {
     Number.isFinite(r?.observed) ? r.observed : r?.projected;
   const title =
     population === "drivers" ? "Drivers' Champion" : "Constructors' Champion";
-  return `<div class="champion-banner" style="--team-color:${teamColor(dataset, asset)}" role="img" aria-label="${esc(row.name)}, ${dataset.season} ${title}"><div class="champion-medal">${wreath}<div class="champion-portrait">${portrait(asset, asset.kind === "DRIVER" ? helmet() : car())}</div><span class="champion-spark s1"></span><span class="champion-spark s2"></span><span class="champion-spark s3"></span></div><div class="champion-copy"><span class="champion-label">${trophy}${dataset.season} ${title}</span><strong>${esc(row.name)}</strong><p>${points(scored(row))} pts</p></div></div>`;
+  const wins = Number.isFinite(row.wins)
+    ? ` · ${row.wins} ${row.wins === 1 ? "win" : "wins"}`
+    : "";
+  return `<div class="champion-banner" style="--team-color:${teamColor(dataset, asset)}" role="img" aria-label="${esc(row.name)}, ${dataset.season} ${title}, ${points(scored(row))} points${wins}"><div class="champion-medal">${wreath}<div class="champion-portrait">${portrait(asset, asset.kind === "DRIVER" ? helmet() : car())}</div><span class="champion-spark s1"></span><span class="champion-spark s2"></span><span class="champion-spark s3"></span></div><div class="champion-copy"><span class="champion-label">${trophy}${dataset.season} ${title}</span><strong>${esc(row.name)}</strong><p>${points(scored(row))} pts${wins}</p></div></div>`;
 }
 
 export function championshipChart(dataset, insight, population) {
