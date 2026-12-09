@@ -24,7 +24,7 @@
   line-height: 1.7;
 }
 .season-recap details {
-  border-block-end: 1px solid var(--outline-variant, #deded9);
+  border-block-end: 1px solid var(--rule);
   padding: 16px 0;
 }
 .season-recap summary {
@@ -33,26 +33,303 @@
   padding: 12px 0;
   font-weight: 600;
 }
-.season-recap .accuracy-table:focus-visible,
 .season-recap summary:focus-visible {
-  outline: 2px solid var(--primary, #760009);
+  outline: 2px solid var(--red);
   outline-offset: 4px;
 }
-.season-recap caption {
-  text-align: start;
-  font-weight: 600;
+.recap-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 24px;
+}
+.season-recap .recap-heading h1 {
   margin-bottom: 12px;
 }
-.season-recap .accuracy-table {
-  max-width: 100%;
+.recap-heading p,
+.recap-caption {
+  color: var(--muted);
 }
-.season-recap .accuracy-table td:first-child {
-  white-space: normal;
-  min-width: 8rem;
+.recap-champions,
+.recap-chart-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
 }
-@media (max-width: 480px) {
-  .season-recap .accuracy-cards {
+.recap-champions {
+  margin: 24px 0;
+}
+.recap-champion {
+  min-width: 0;
+}
+.recap-champion .champion-banner {
+  min-height: 212px;
+  margin-bottom: 8px;
+  background: var(--inset);
+  border-color: var(--rule);
+}
+.recap-champion .champion-spark {
+  display: none;
+}
+.recap-champion .champion-medal {
+  width: 144px;
+  height: 144px;
+}
+.recap-win-count {
+  margin: 0;
+  text-align: end;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.recap-ranking {
+  min-width: 0;
+  margin: 12px 0 0;
+}
+.recap-ranking figcaption h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+.recap-ranks,
+.recap-error-list,
+.recap-results {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.recap-ranks > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.recap-position {
+  min-width: 20px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.recap-portrait {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--inset);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.recap-portrait .asset-photo,
+.recap-portrait svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.recap-portrait .car-photo {
+  object-fit: contain;
+}
+.recap-rank-body {
+  min-width: 0;
+  flex: 1;
+}
+.recap-rank-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+.recap-rank-label > span {
+  overflow-wrap: anywhere;
+}
+.recap-rank-label strong {
+  flex: none;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.recap-bar {
+  height: 7px;
+  position: relative;
+  margin: 10px 0 2px;
+  background: var(--inset);
+}
+.recap-bar i {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  background: var(--team-color, var(--ink));
+}
+.recap-signed {
+  height: 12px;
+}
+.recap-signed::after {
+  content: "";
+  position: absolute;
+  inset-block: -4px;
+  left: 50%;
+  width: 1px;
+  background: var(--muted);
+}
+.recap-rank-body small,
+.recap-error-list small {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.recap-price-ranks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+}
+.recap-results {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  padding-top: 16px;
+}
+.recap-results > li {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}
+.recap-results h3 {
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+.recap-results li > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.recap-results strong,
+.recap-results small {
+  display: block;
+  font-size: 0.8rem;
+}
+.recap-results small {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.recap-results .recap-portrait {
+  width: 44px;
+  height: 44px;
+}
+.recap-model-chart {
+  margin: 24px 0 0;
+}
+.recap-model-chart figcaption {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.recap-chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 16px 0;
+  font-size: 0.8rem;
+}
+.recap-chart-key span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recap-chart-key i {
+  width: 20px;
+  height: 8px;
+}
+.recap-model-key {
+  background: var(--red);
+}
+.recap-baseline-key {
+  background: var(--muted);
+}
+.recap-error-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+}
+.recap-error-list h3 {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+.recap-error-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+  font-size: 0.75rem;
+}
+.recap-error-row strong {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.recap-error-track {
+  height: 10px;
+  background: var(--inset);
+}
+.recap-error-track i {
+  display: block;
+  height: 100%;
+  background: var(--red);
+}
+.baseline .recap-error-track i {
+  background: var(--muted);
+}
+.recap-data-notes {
+  margin-top: 40px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+@media (max-width: 1100px) {
+  .recap-champion .champion-banner {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+@media (max-width: 760px) {
+  .recap-champions,
+  .recap-chart-columns,
+  .recap-price-ranks,
+  .recap-error-list {
     grid-template-columns: 1fr;
+  }
+  .recap-champion .champion-banner {
+    flex-direction: row;
+    text-align: start;
+    gap: 16px;
+    padding: 20px 16px;
+    min-height: 160px;
+  }
+  .recap-champion .champion-medal {
+    width: 104px;
+    height: 104px;
+  }
+  .recap-champion .champion-copy strong {
+    font-size: 1.5rem;
+  }
+  .recap-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  .recap-champion .champion-banner {
+    flex-direction: column;
+    text-align: center;
+  }
+  .recap-ranks > li {
+    gap: 8px;
+  }
+  .recap-portrait {
+    width: 44px;
+    height: 48px;
+  }
+  .recap-rank-label {
+    gap: 8px;
+    font-size: 0.85rem;
   }
 }
 .accuracy-card {

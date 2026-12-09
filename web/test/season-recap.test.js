@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { offseasonMarkup } from "../src/season-recap.js";
+
+const recap = JSON.parse(
+  readFileSync(
+    new URL("../../data/season-archive/2026-recap.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+test("the recap is portrait and chart-led with compact, honest replay labelling", () => {
+  const html = offseasonMarkup({ season: recap.season, recap });
+  assert.doesNotMatch(
+    html,
+    /Contemporaneous evidence|real forward forecasts|A clearer view ahead|<table|Retrospective walk-forward replay — not published forecasts/,
+  );
+  assert.match(html, /Retrospective replay · 23 rounds/);
+  assert.match(
+    html,
+    /Replay excludes telemetry, weather and practice adjustments/,
+  );
+  assert.match(html, /champion-portrait/);
+  assert.match(html, /<img[^>]+alt="[^"]*Antonelli/);
+  assert.match(html, /recap-signed/);
+  assert.match(html, /−\$[\d.]+m/);
+  assert.match(html, /\+\$[\d.]+m/);
+  assert.match(html, /paired observations/);
+  assert.match(html, /1 win<\/strong>/);
+  assert.match(html, /1 pole<\/strong>/);
+  const widths = [...html.matchAll(/style="width:([\d.]+)%/g)].map((match) =>
+    Number(match[1]),
+  );
+  assert.ok(widths.length > 30);
+  assert.ok(widths.every((width) => width >= 0 && width <= 100));
+  assert.doesNotMatch(html, /NaN|undefined/);
+});
+
+test("missing portraits and replay observations preserve names and an explicit empty state", () => {
+  const html = offseasonMarkup({
+    season: recap.season,
+    recap: { ...recap, assets: [], replay: { ...recap.replay, groups: {} } },
+  });
+  assert.ok(html.includes(recap.championships.driver[0].name));
+  assert.match(html, /Replay comparison unavailable/);
+  assert.doesNotMatch(html, /NaN|undefined/);
+});

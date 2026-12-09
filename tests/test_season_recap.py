@@ -65,6 +65,15 @@ def test_replay_covers_each_round_and_baseline_never_uses_target_scores():
     q = [r for r in result["history"] if r["id"] == "0" and r["session"] == "Q"]
     assert [r["baseline"] for r in q[:5]] == [None, 1, 1.5, 2, 3]
     assert "not published forecasts" in result["label"]
+    archive.update(
+        racing=document["racing"], forecasts=[], settlements=[], sources=[], coverage={}
+    )
+    recap = season_recap.build(
+        document, archive, {}, start + timedelta(days=200), estimator
+    )
+    assert len(recap["assets"]) == 30
+    assert recap["assets"][0]["team_id"] == "1"
+    assert recap["assets"][0]["kind"] == "DRIVER"
 
 
 def test_archived_calendar_is_used_without_a_live_feed(monkeypatch, tmp_path):

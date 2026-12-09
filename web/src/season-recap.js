@@ -1,116 +1,142 @@
-import { esc } from "./views.js";
-import { errorPlot } from "./accuracy.js";
+import { esc, teamColor, helmet, car } from "./views.js";
+import { portrait } from "./visuals.js";
+import { championBanner } from "./insight-visuals.js";
 
 const number = (value) =>
   Number.isFinite(value) ? value.toFixed(1) : "Unavailable";
-const table = (caption, headings, rows) =>
-  `<div class="accuracy-table" tabindex="0" role="region" aria-label="${esc(caption)}"><table><caption>${esc(caption)}</caption><thead><tr>${headings.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const identity = (name) =>
+  name
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
 
-function metrics(groups, caption) {
-  return table(
-    caption,
-    [
-      "Population / session / format",
-      "Model MAE",
-      "Last-three MAE",
-      "Paired observations",
-      "Weekends",
-    ],
-    Object.entries(groups).map(([key, row]) => [
-      key.replaceAll("/", " · "),
-      number(row.paired_model_mae),
-      number(row.baseline_mae),
-      row.paired_observations,
-      row.weekends,
-    ]),
+function assetFor(recap, row, kind) {
+  if (row.id) return recap.assets.find((a) => a.id === row.id);
+  const name = identity(row.name);
+  const matches = recap.assets.filter(
+    (a) =>
+      a.kind === kind &&
+      (identity(a.name) === name || name.endsWith(identity(a.name))),
   );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function image(asset) {
+  return `<span class="recap-portrait" aria-hidden="true">${asset ? portrait(asset, asset.kind === "DRIVER" ? helmet() : car()) : helmet()}</span>`;
+}
+
+function ranking(
+  recap,
+  rows,
+  { title, field = "points", unit = "pts", signed = false, kind } = {},
+) {
+  if (!rows.length) return `<p>${esc(title)} unavailable.</p>`;
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r[field])));
+  const items = (part, offset = 0) =>
+    part
+      .map((row, i) => {
+        const asset = assetFor(recap, row, kind);
+        const value = row[field];
+        const width = ((signed ? 50 : 100) * Math.abs(value)) / max;
+        const label = signed
+          ? `${value < 0 ? "−" : value > 0 ? "+" : ""}$${number(Math.abs(value))}m`
+          : `${unit === "pts" ? number(value) : value} ${value === 1 && unit !== "pts" ? unit.slice(0, -1) : unit}`;
+        return `<li style="--team-color:${asset ? teamColor(recap, asset) : "var(--muted)"}">
+      ${signed ? "" : `<span class="recap-position">${row.position ?? offset + i + 1}</span>`}${image(asset)}
+      <div class="recap-rank-body"><div class="recap-rank-label"><span>${esc(row.name)}</span><strong>${esc(label)}</strong></div>
+      <div class="recap-bar ${signed ? "recap-signed" : ""}" aria-hidden="true"><i style="width:${width}%;${signed ? `left:${value < 0 ? 50 - width : 50}%;` : ""}"></i></div>
+      ${signed ? `<small>$${number(row.first_price)}m to $${number(row.last_price)}m · rounds ${row.first_round}–${row.last_round}</small>` : ""}</div></li>`;
+      })
+      .join("");
+  const count = signed ? rows.length : 8;
+  return `<figure class="recap-ranking"><figcaption><h3>${esc(title)}</h3></figcaption><ol role="list" class="recap-ranks ${signed ? "recap-price-ranks" : ""}">${items(rows.slice(0, count))}</ol>${rows.length > count ? `<details><summary>All ${rows.length} ${esc(title.toLowerCase())}</summary><ol role="list" class="recap-ranks" start="${count + 1}">${items(rows.slice(count), count)}</ol></details>` : ""}</figure>`;
+}
+
+function replayChart(replay) {
+  const rows = Object.entries(replay.groups).filter(
+    ([, r]) =>
+      Number.isFinite(r.paired_model_mae) && Number.isFinite(r.baseline_mae),
+  );
+  if (!rows.length) return "<p>Replay comparison unavailable.</p>";
+  const max = Math.max(
+    1,
+    ...rows.flatMap(([, r]) => [r.paired_model_mae, r.baseline_mae]),
+  );
+  return `<figure class="recap-model-chart"><figcaption>Mean absolute error · points · lower is better</figcaption><div class="recap-chart-key"><span><i class="recap-model-key"></i>Model replay</span><span><i class="recap-baseline-key"></i>Last-three baseline</span></div><ul role="list" class="recap-error-list">${rows
+    .map(([key, r]) => {
+      const [kind, session, format] = key.split("/");
+      const label = `${kind === "DRIVER" ? "Drivers" : "Constructors"} · ${{ Q: "Qualifying", S: "Sprint", R: "Race" }[session]} · ${format === "sprint" ? "sprint weekend" : "regular weekend"}`;
+      return `<li><h3>${esc(label)}</h3><div class="recap-error-row"><span>Replay</span><span class="recap-error-track" aria-hidden="true"><i style="width:${(100 * r.paired_model_mae) / max}%"></i></span><strong>${number(r.paired_model_mae)}</strong></div><div class="recap-error-row baseline"><span>Last three</span><span class="recap-error-track" aria-hidden="true"><i style="width:${(100 * r.baseline_mae) / max}%"></i></span><strong>${number(r.baseline_mae)}</strong></div><small>${r.paired_observations} paired observations · ${r.weekends} weekends</small></li>`;
+    })
+    .join("")}</ul></figure>`;
+}
+
+function resultLeaders(recap, field) {
+  const counts = new Map();
+  for (const result of recap.results) {
+    const tla = result[field];
+    if (tla) counts.set(tla, (counts.get(tla) || 0) + 1);
+  }
+  return [...counts]
+    .map(([tla, points]) => {
+      const asset = recap.assets.find(
+        (a) => a.kind === "DRIVER" && a.tla === tla,
+      );
+      return { id: asset?.id, name: asset?.name || tla, points };
+    })
+    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
 }
 
 export function offseasonMarkup(dataset) {
-  const recap = dataset.recap;
-  if (!recap)
-    return `<section class="panel welcome season-recap"><p class="insight-kicker">${esc(dataset.season)} · Pitwall</p><h1>${dataset.status === "calendar_not_published" ? "Waiting for the calendar" : "The chequered flag has fallen."}</h1><p>${dataset.status === "calendar_not_published" ? "The next Fantasy calendar has not been published yet." : "The season is complete. Your saved teams are here for when Fantasy opens the next season."}</p><p>${dataset.recap_unavailable ? "The season recap could not be loaded. Please try again later." : "The season recap will appear here once it is published."}</p><p class="insight-note">Forecast planning resumes with the next published Fantasy calendar.</p></section>`;
-  const championships = recap.championships;
-  const rows = recap.fantasy.points;
-  const forward = recap.forward;
-  const sample = forward.events.flatMap((e) => e.history);
-  const driver = sample.find((r) => r.group.startsWith("DRIVER/"));
-  const plotted = driver ? sample.filter((r) => r.id === driver.id) : [];
+  if (!dataset.recap)
+    return `<section class="panel welcome season-recap"><h1>${dataset.status === "calendar_not_published" ? "Waiting for the calendar" : "The chequered flag has fallen."}</h1><p>${dataset.status === "calendar_not_published" ? "The next Fantasy calendar has not been published yet." : "The season is complete. Your saved teams are here for when Fantasy opens the next season."}</p><p>${dataset.recap_unavailable ? "The season recap could not be loaded. Please try again later." : "The season recap will appear here once it is published."}</p><p class="insight-note">Forecast planning resumes with the next published Fantasy calendar.</p></section>`;
+  const recap = {
+    ...dataset.recap,
+    assets: dataset.recap.assets || dataset.recap.fantasy.points,
+  };
+  const champions = ["driver", "constructor"]
+    .map((kind) => {
+      const champion = recap.championships[kind][0];
+      const asset = assetFor(
+        recap,
+        champion,
+        kind === "driver" ? "DRIVER" : "CONSTRUCTOR",
+      );
+      return `<section class="recap-champion"><h2 class="sr-only">${kind === "driver" ? "Drivers’" : "Constructors’"} champion</h2>${asset ? championBanner(recap, { name: champion.name, asset_id: asset.id, observed: champion.points }, kind === "driver" ? "drivers" : "constructors") : `<h3>${esc(champion.name)}</h3><p>${number(champion.points)} points</p>`}<p class="recap-win-count">${champion.wins} wins</p></section>`;
+    })
+    .join("");
+  const fantasy = (kind) =>
+    ranking(
+      recap,
+      recap.fantasy.points.filter((r) => r.kind === kind),
+      { title: kind === "DRIVER" ? "Drivers" : "Constructors", kind },
+    );
+  const prices = [
+    ...recap.fantasy.prices.filter((r) => r.price_change > 0).slice(0, 4),
+    ...recap.fantasy.prices
+      .filter((r) => r.price_change < 0)
+      .sort((a, b) => a.price_change - b.price_change)
+      .slice(0, 4),
+  ];
   return `<article class="panel season-recap">
-    <header><p class="insight-kicker">${esc(recap.season)} · Season in review</p><h1>A season settled.<br>A clearer view ahead.</h1><p>${recap.coverage.expected_rounds} rounds of racing, official Fantasy scores and an honest look at the forecasts.</p></header>
-    <div class="accuracy-cards season-champions">${["driver", "constructor"]
-      .map((kind) => {
-        const champion = championships[kind][0];
-        return `<section class="accuracy-card"><p class="insight-kicker">${kind === "driver" ? "Drivers’ champion" : "Constructors’ champion"}</p><h2>${esc(champion.name)}</h2><p>${number(champion.points)} points · ${champion.wins} wins</p></section>`;
-      })
-      .join("")}</div>
-    <details><summary>Final championship standings</summary>${[
-      "driver",
-      "constructor",
-    ]
-      .map((kind) =>
-        table(
-          `${kind === "driver" ? "Drivers" : "Constructors"} · official final standings`,
-          ["Position", "Name", "Points", "Wins"],
-          championships[kind].map((r) => [
-            r.position,
-            r.name,
-            number(r.points),
-            r.wins,
-          ]),
-        ),
+    <header class="recap-heading"><h1>A season settled.</h1><p>${esc(recap.season)} season review · ${recap.coverage.expected_rounds} Grands Prix</p></header>
+    <div class="recap-champions">${champions}</div>
+    <details><summary>Final championship standings</summary><div class="recap-chart-columns">${["driver", "constructor"].map((kind) => ranking(recap, recap.championships[kind], { title: kind === "driver" ? "Drivers" : "Constructors", kind: kind === "driver" ? "DRIVER" : "CONSTRUCTOR" })).join("")}</div></details>
+    <section><h2>Fantasy points leaders</h2><p class="recap-caption">Season totals · before boosts, chips and transfers</p><div class="recap-chart-columns">${fantasy("DRIVER")}${fantasy("CONSTRUCTOR")}</div></section>
+    <section><h2>Biggest price moves</h2><p class="recap-caption">First to last observed gameday · millions</p>${ranking(recap, prices, { title: "Risers & fallers", field: "price_change", signed: true })}<details><summary>Every price change</summary>${ranking(recap, recap.fantasy.prices, { title: "All participants", field: "price_change", signed: true })}</details></section>
+    <section><h2>Who owned the weekends?</h2><div class="recap-chart-columns">${ranking(recap, resultLeaders(recap, "winner"), { title: "Race wins", unit: "wins", kind: "DRIVER" })}${ranking(recap, resultLeaders(recap, "pole"), { title: "Pole positions", unit: "poles", kind: "DRIVER" })}</div><details><summary>Round-by-round winners and poles</summary><ol role="list" class="recap-results">${recap.results
+      .map(
+        (r) =>
+          `<li><h3>Round ${r.round}</h3>${["winner", "pole"]
+            .map((key) => {
+              const a = recap.assets.find((a) => a.tla === r[key]);
+              return `<div>${image(a)}<span><small>${key === "winner" ? "Winner" : "Pole"}</small><strong>${esc(a?.name || r[key] || "Unavailable")}</strong></span></div>`;
+            })
+            .join("")}</li>`,
       )
-      .join("")}</details>
-    <section><h2>Fantasy’s season leaders</h2><p>Official gameday points, before team boosts, chips or transfer deductions. Driver and constructor populations are separate.</p>${[
-      "DRIVER",
-      "CONSTRUCTOR",
-    ]
-      .map((kind) =>
-        table(
-          `${kind === "DRIVER" ? "Drivers" : "Constructors"} · Fantasy points`,
-          ["Name", "Season points"],
-          rows
-            .filter((r) => r.kind === kind)
-            .map((r) => [r.name, number(r.points)]),
-        ),
-      )
-      .join("")}</section>
-    <details><summary>Price movers · first to last archived gameday</summary><p>Values are millions. Observation rounds are shown; a change is not a guaranteed trading return.</p>${table(
-      "Fantasy price changes",
-      ["Name", "First price", "Last price", "Change", "Rounds"],
-      recap.fantasy.prices.map((r) => [
-        r.name,
-        `$${number(r.first_price)}m`,
-        `$${number(r.last_price)}m`,
-        `${r.price_change > 0 ? "+" : ""}${number(r.price_change)}m`,
-        `${r.first_round}–${r.last_round}`,
-      ]),
-    )}</details>
-    <section><p class="insight-kicker">Retrospective evidence</p><h2>Replay, round by round.</h2><p><strong>${esc(recap.replay.label)}</strong></p><p>${esc(recap.replay.method)}</p><p>${recap.replay.rounds.length} of ${recap.coverage.expected_rounds} rounds replayed. Baseline: ${esc(recap.replay.baseline)}. Mean absolute error (MAE) is measured in Fantasy points; lower is better. Both errors use the same paired observations.</p>${metrics(recap.replay.groups, "Walk-forward replay · paired model and baseline error")}${recap.replay.unavailable_rounds.length ? `<p>Unavailable replay rounds: ${recap.replay.unavailable_rounds.map((r) => esc(r.round)).join(", ")}.</p>` : ""}</section>
-    <section><p class="insight-kicker">Contemporaneous evidence</p><h2>${forward.sample_size} real forward forecasts.</h2><p>These were frozen before the weekend began. The sample is ${forward.sample_size} weekends, not ${recap.coverage.expected_rounds}; replay results do not increase it. Model versions are kept with each publication.</p>${forward.events.map((e) => `<details><summary>Round ${e.round} · published ${esc(e.generated_at.slice(0, 10))}</summary><p>Model ${esc(e.model)} · finalized ${esc(e.completed_at.slice(0, 10))}</p>${metrics(e.groups, `Round ${e.round} · forward forecast error`)}</details>`).join("")}${forward.unsettled_rounds.length ? `<p>Not yet settled: rounds ${forward.unsettled_rounds.map(esc).join(", ")}.</p>` : ""}${
-      driver
-        ? `<details><summary>${esc(driver.name)} · exact forward forecasts and outcomes</summary>${errorPlot(plotted)}${table(
-            `${driver.name} · forward forecast observations`,
-            ["Round", "Session", "Forecast", "Actual", "Last-three baseline"],
-            plotted.map((r) => [
-              r.round,
-              r.session,
-              number(r.predicted),
-              number(r.actual),
-              number(r.baseline),
-            ]),
-          )}</details>`
-        : ""
-    }</section>
-    <details><summary>Race winners and pole positions</summary>${table(
-      "Season results",
-      ["Round", "Race winner", "Pole"],
-      recap.results.map((r) => [
-        r.round,
-        r.winner || "Unavailable",
-        r.pole || "Unavailable",
-      ]),
-    )}</details>
-    <aside class="insight-note"><h2>Archive coverage</h2><p>${recap.coverage.fantasy_gamedays} Fantasy gamedays preserved. ${recap.coverage.timing_gaps.length ? `Lap-timing gaps remain in rounds ${recap.coverage.timing_gaps.map((r) => esc(r.round)).join(", ")}. Race results and Fantasy scores are available; missing timing is not treated as measured pace.` : "No recorded lap-timing gaps."}</p><p>Sources: official Fantasy feeds, FastF1 race summaries, Jolpica final standings and Pitwall’s immutable first-publication archive. Generated ${esc(recap.generated_at.slice(0, 10))}.</p></aside>
+      .join("")}</ol></details></section>
+    <section><h2>Model performance</h2><p class="recap-caption" title="Historical replay, not issued forecasts. Telemetry, weather and practice adjustments excluded.">Retrospective replay · ${recap.replay.rounds.length} rounds</p>${replayChart(recap.replay)}${recap.replay.unavailable_rounds.length ? `<p>Replay unavailable for rounds ${recap.replay.unavailable_rounds.map((r) => esc(r.round)).join(", ")}.</p>` : ""}</section>
+    <details class="recap-data-notes"><summary>Data & coverage</summary><p>${recap.coverage.fantasy_gamedays} scored weekends. ${recap.coverage.timing_gaps.length ? `Incomplete lap timing: rounds ${recap.coverage.timing_gaps.map((r) => esc(r.round)).join(", ")}.` : "No recorded timing gaps."} Replay excludes telemetry, weather and practice adjustments.</p><p>Official Fantasy scores · FastF1 race results · Jolpica final standings. Updated ${esc(recap.generated_at.slice(0, 10))}.</p></details>
   </article>`;
 }

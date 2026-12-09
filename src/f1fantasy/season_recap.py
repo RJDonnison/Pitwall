@@ -154,6 +154,11 @@ def standings(selected, rounds):
 
 
 def build(document, archive, championships, now, estimator=projections.estimate_assets):
+    participants = {
+        a.id: asdict(a)
+        for w in archive["weekends"]
+        for a in assets(archive["fantasy"][str(w["gameday_id"])])
+    }
     results = []
     for record in archive["racing"]:
 
@@ -177,6 +182,7 @@ def build(document, archive, championships, now, estimator=projections.estimate_
     ]
     return {
         "schema": 1,
+        "assets": list(participants.values()),
         "season": archive["season"],
         "generated_at": now.isoformat(),
         "sources": archive["sources"] + ["https://api.jolpi.ca/ergast/f1/"],

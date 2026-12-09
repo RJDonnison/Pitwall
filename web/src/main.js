@@ -620,14 +620,16 @@ function renderInsights() {
 }
 function acceptDataset(fresh) {
   dataset = fresh;
+  const media = offseason(fresh) ? fresh.recap : fresh;
+  if (media?.assets)
+    loadParticipantMedia(media).then((changed) => {
+      if (!changed || dataset !== fresh) return;
+      render();
+      const open = $("#image-credits").open;
+      $("#image-credits").outerHTML = creditsMarkup();
+      $("#image-credits").open = open;
+    });
   if (offseason(dataset)) return;
-  loadParticipantMedia(fresh).then((changed) => {
-    if (!changed || dataset !== fresh) return;
-    render();
-    const open = $("#image-credits").open;
-    $("#image-credits").outerHTML = creditsMarkup();
-    $("#image-credits").open = open;
-  });
   for (const [index, current] of profiles.entries()) {
     const t = current;
     if (t.season !== null && t.season !== dataset.season) {
