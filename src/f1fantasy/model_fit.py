@@ -37,6 +37,7 @@ HOLDOUT = 12
 MIN_FOLDS = 24
 MIN_PRACTICE_FOLDS = 12
 LOG_LENGTH = 30
+REFIT_FROM = (2027, 8)
 
 # One-step ladders. A value off the ladder snaps to its nearest rung first.
 LADDERS = {
@@ -49,8 +50,22 @@ LADDERS = {
     "ret_prior": (8.0, 16.0, 32.0),
 }
 FAMILY_DIMS = {
-    "pre": ("half_life", "temperature", "team_share", "prior", "ret_half_life", "ret_prior"),
-    "post": ("half_life", "temperature", "team_share", "grid_weight", "ret_half_life", "ret_prior"),
+    "pre": (
+        "half_life",
+        "temperature",
+        "team_share",
+        "prior",
+        "ret_half_life",
+        "ret_prior",
+    ),
+    "post": (
+        "half_life",
+        "temperature",
+        "team_share",
+        "grid_weight",
+        "ret_half_life",
+        "ret_prior",
+    ),
 }
 PRACTICE_LADDER = (0.0, 0.1, 0.15, 0.25, 0.4)
 
@@ -72,7 +87,9 @@ def neighbours(params, dims):
 
 
 def with_defaults(params, family):
-    base = {**(racing_model.DEFAULT_PRE if family == "pre" else racing_model.DEFAULT_POST)}
+    base = {
+        **(racing_model.DEFAULT_PRE if family == "pre" else racing_model.DEFAULT_POST)
+    }
     base.setdefault("ret_half_life", racing_model.DEFAULT_RETIREMENT["half_life"])
     base.setdefault("ret_prior", racing_model.DEFAULT_RETIREMENT["prior"])
     return {**base, **params}
@@ -86,13 +103,21 @@ def evaluate(plan, params, family, simulations, seed=2026, practice_key=None):
         rng = np.random.default_rng(seed + index)
         if family == "post":
             draws = racing_model.draw(
-                history, drivers, simulations, rng, {}, params, grid=mc.starting_grid(target)
+                history,
+                drivers,
+                simulations,
+                rng,
+                {},
+                params,
+                grid=mc.starting_grid(target),
             )
         else:
             extra = {}
             if practice_key:
                 extra["practice"] = practice_from_record(target)
-            draws = racing_model.draw(history, drivers, simulations, rng, {}, params, **extra)
+            draws = racing_model.draw(
+                history, drivers, simulations, rng, {}, params, **extra
+            )
         rows.append(mc.row_metrics(draws, target, drivers))
     return rows
 
@@ -136,14 +161,20 @@ def decide(rows_by_candidate, current_key, holdout=HOLDOUT):
         interval90=[float(np.quantile(boots, 0.05)), float(np.quantile(boots, 0.95))],
     )
     if gain_train < MIN_GAIN:
-        verdict["reason"] = "No neighbouring setting beats the current one on the older races"
+        verdict["reason"] = (
+            "No neighbouring setting beats the current one on the older races"
+        )
     elif gain_hold < 0:
-        verdict["reason"] = "Best neighbour is worse than the current setting on the latest races"
+        verdict["reason"] = (
+            "Best neighbour is worse than the current setting on the latest races"
+        )
     elif gain_all < MIN_GAIN:
         verdict["reason"] = "Full-sample gain is below the minimum"
     else:
         verdict["adopted"] = True
-        verdict["reason"] = "Adopted: better on older races, not worse on the latest, gain over the minimum"
+        verdict["reason"] = (
+            "Adopted: better on older races, not worse on the latest, gain over the minimum"
+        )
         return best, verdict
     return current_key, verdict
 
@@ -161,16 +192,23 @@ def fit_family(plan, family, current, simulations):
     rows = {k: evaluate(plan, p, family, simulations) for k, p in candidates.items()}
     chosen, verdict = decide(rows, key_of(current))
     defaults = with_defaults({}, family)
-    default_rows = rows.get(key_of(defaults)) or evaluate(plan, defaults, family, simulations)
+    default_rows = rows.get(key_of(defaults)) or evaluate(
+        plan, defaults, family, simulations
+    )
     after_rows = rows[chosen]
-    diffs = np.array([mc.objective(b) - mc.objective(a) for a, b in zip(default_rows, after_rows)])
+    diffs = np.array(
+        [mc.objective(b) - mc.objective(a) for a, b in zip(default_rows, after_rows)]
+    )
     boots = np.random.default_rng(1).choice(diffs, (2000, len(diffs))).mean(1)
     summary = {
         "params": candidates[chosen],
         "objective": mean_objective(after_rows),
         "defaults_objective": mean_objective(default_rows),
         "gain_vs_defaults": float(-diffs.mean()),
-        "gain_vs_defaults_interval90": [float(-np.quantile(boots, 0.95)), float(-np.quantile(boots, 0.05))],
+        "gain_vs_defaults_interval90": [
+            float(-np.quantile(boots, 0.95)),
+            float(-np.quantile(boots, 0.05)),
+        ],
         "metrics": {k: mc.mean(after_rows, k) for k in mc.METRICS},
         "default_metrics": {k: mc.mean(default_rows, k) for k in mc.METRICS},
         "decision": verdict,
@@ -189,7 +227,9 @@ def fit_practice(records, current, simulations):
     ]
     status["folds"] = len(plan)
     if len(plan) < MIN_PRACTICE_FOLDS:
-        status["status"] = f"waiting for data: {len(plan)} of {MIN_PRACTICE_FOLDS} races carry practice pace"
+        status["status"] = (
+            f"waiting for data: {len(plan)} of {MIN_PRACTICE_FOLDS} races carry practice pace"
+        )
         return {"weights": current, **status}
     base_params = {**racing_model.PRE_PARAMETERS}
 
@@ -235,8 +275,12 @@ def fit(records, previous=None, simulations=600, now=None):
     previous = previous or {}
     plan = mc.folds(records)
     current_pre = previous.get("pre", {}).get("params") or racing_model.DEFAULT_PRE
-    current_post = previous.get("post_qualifying", {}).get("params") or racing_model.DEFAULT_POST
-    current_practice = previous.get("practice", {}).get("weights") or racing_model.DEFAULT_PRACTICE
+    current_post = (
+        previous.get("post_qualifying", {}).get("params") or racing_model.DEFAULT_POST
+    )
+    current_practice = (
+        previous.get("practice", {}).get("weights") or racing_model.DEFAULT_PRACTICE
+    )
     last = plan[-1][1] if plan else None
     document = {
         "schema": 1,
@@ -244,7 +288,11 @@ def fit(records, previous=None, simulations=600, now=None):
         "evaluated_races": len(plan),
         "last_race": [last["season"], last["round"]] if last else None,
         "simulations": simulations,
-        "gate": {"min_gain": MIN_GAIN, "holdout_races": HOLDOUT, "min_races": MIN_FOLDS},
+        "gate": {
+            "min_gain": MIN_GAIN,
+            "holdout_races": HOLDOUT,
+            "min_races": MIN_FOLDS,
+        },
         "pre": fit_family(plan, "pre", current_pre, simulations),
         "post_qualifying": fit_family(plan, "post", current_post, simulations),
         "practice": fit_practice(records, current_practice, simulations),
@@ -283,10 +331,21 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=racing_model.PARAMS_FILE)
     parser.add_argument("--simulations", type=int, default=1000)
     parser.add_argument(
-        "--force", action="store_true", help="refit even if no new race has finished"
+        "--force",
+        action="store_true",
+        help="refit even if no new race has finished, after the deferral",
     )
     args = parser.parse_args(argv)
     records = load_records(args.history)
+    now = datetime.now(timezone.utc)
+    if not any(
+        (r["season"], r["round"]) >= REFIT_FROM and public_history.date(r["end"]) < now
+        for r in records
+    ):
+        print(
+            "Refitting deferred until 2027 round 8 has finished; saved parameters stay unchanged (including with --force)."
+        )
+        return 0
     try:
         previous = json.loads(args.output.read_text())
     except (OSError, ValueError):
@@ -302,7 +361,9 @@ def main(argv=None):
     if unchanged(previous, document):
         print("No new races and no parameter change; leaving the fit file as it is.")
         return 0
-    args.output.write_text(json.dumps(document, indent=2, allow_nan=False, default=float) + "\n")
+    args.output.write_text(
+        json.dumps(document, indent=2, allow_nan=False, default=float) + "\n"
+    )
     for family in ("pre", "post_qualifying"):
         f = document[family]
         print(

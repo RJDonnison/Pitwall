@@ -1,13 +1,14 @@
 name: Fit model parameters
 
-# Runs after each successful history refresh. A fit only changes data/model-params.json
-# when the gate in f1fantasy.model_fit passes (one step per newly finished race,
+# Runs after each successful history refresh. Refitting is deferred in model_fit
+# until 2027 round 8 has finished, including force. After that, a fit only changes
+# data/model-params.json when the gate passes (one step per newly finished race,
 # confirmed on the latest races), so most runs end with "No new race".
 on:
   workflow_dispatch:
     inputs:
       force:
-        description: Refit even if no new race has finished
+        description: Refit even if no new race has finished (after the 2027 round 8 deferral)
         type: boolean
         default: false
   workflow_run:

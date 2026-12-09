@@ -84,7 +84,15 @@ Pages serves that static file without regenerating retrospective results. A
 completed season shows the recap, or a season-complete panel until one is
 published, while preserving locally saved teams.
 
-After repairing timing, run `python -m f1fantasy.model_fit --force`. A successful
+Scheduled and CLI parameter refitting is paused until **2027 round 8 has
+finished and its completed record is in public history**. Runs exit successfully
+without fitting or rewriting saved parameters, even with `--force`. Refitting
+becomes eligible automatically after that boundary; the existing timing and
+walk-forward adoption checks still apply, so resumption does not guarantee a
+parameter update or a newer eligible evaluation round. Existing fitted settings
+remain available during the pause.
+
+After the deferral, use `python -m f1fantasy.model_fit --force` when needed. A successful
 command is not proof of timing completeness: check `racing_model.timed(records)`
 and the fit's `last_race`. The December 9 local repair still lacked timing for
 rounds 19–23; round 23 remained inside the patience window, and the forced fit

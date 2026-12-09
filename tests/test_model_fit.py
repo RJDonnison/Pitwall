@@ -1,5 +1,6 @@
 import json
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -7,10 +8,85 @@ import pytest
 from f1fantasy import model_fit, racing_model
 
 
+REFIT_NOW = datetime(2027, 6, 1, tzinfo=timezone.utc)
+
+
+def refit_clock(monkeypatch, now=REFIT_NOW):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(model_fit, "datetime", Clock)
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize(
+    "season,round_,days", [(2026, 23, -1), (2027, 7, -1), (2027, 8, 1), (2027, 8, 0)]
+)
+def test_refitting_is_deferred_without_touching_saved_parameters(
+    tmp_path, monkeypatch, capsys, force, season, round_, days
+):
+    refit_clock(monkeypatch)
+    path = tmp_path / "params.json"
+    original = json.dumps(good_fit())
+    path.write_text(original)
+    record = {
+        "season": season,
+        "round": round_,
+        "end": (REFIT_NOW + timedelta(days=days)).isoformat(),
+    }
+    monkeypatch.setattr(model_fit, "load_records", lambda _: [record])
+
+    def no_fit(*args):
+        pytest.fail("Deferred runs must not evaluate folds or fit parameters")
+
+    monkeypatch.setattr(model_fit.mc, "folds", no_fit)
+    monkeypatch.setattr(model_fit, "fit", no_fit)
+    assert model_fit.main(["--output", str(path)] + (["--force"] if force else [])) == 0
+    assert path.read_text() == original
+    assert "deferred until 2027 round 8" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("season,round_", [(2027, 8), (2028, 1)])
+def test_refitting_resumes_after_the_completed_boundary(
+    tmp_path, monkeypatch, season, round_
+):
+    now = REFIT_NOW.replace(year=season)
+    refit_clock(monkeypatch, now)
+    path = tmp_path / "params.json"
+    previous = {**good_fit(), "last_race": [2026, 19]}
+    path.write_text(json.dumps(previous))
+    record = {
+        "season": season,
+        "round": round_,
+        "end": (now - timedelta(seconds=1)).isoformat(),
+    }
+    records = [record]
+    monkeypatch.setattr(model_fit, "load_records", lambda _: records)
+    monkeypatch.setattr(model_fit.mc, "folds", lambda _: [(0, record, [])])
+    called = []
+
+    def fit(actual, saved, simulations):
+        assert actual is records and saved == previous
+        called.append(True)
+        return deepcopy(previous)
+
+    monkeypatch.setattr(model_fit, "fit", fit)
+    assert model_fit.main(["--output", str(path)]) == 0
+    assert called == [True]
+
+
 def rows(objectives):
     """Fold rows whose objective equals the given value (one metric carries it)."""
     return [
-        {"winner_brier": v, "pole_brier": 0, "podium_brier": 0, "head_to_head_brier": 0, "nc_brier": 0}
+        {
+            "winner_brier": v,
+            "pole_brier": 0,
+            "podium_brier": 0,
+            "head_to_head_brier": 0,
+            "nc_brier": 0,
+        }
         for v in objectives
     ]
 
@@ -29,14 +105,18 @@ def test_neighbours_move_one_rung_in_one_dimension_and_stay_on_the_ladder():
 
 def test_gate_adopts_a_consistent_gain():
     n = 36
-    out, verdict = model_fit.decide({"cur": rows([2.0] * n), "new": rows([1.98] * n)}, "cur")
+    out, verdict = model_fit.decide(
+        {"cur": rows([2.0] * n), "new": rows([1.98] * n)}, "cur"
+    )
     assert out == "new" and verdict["adopted"]
     assert verdict["gain_all"] == pytest.approx(0.02)
 
 
 def test_gate_rejects_a_gain_that_is_below_the_minimum():
     n = 36
-    out, verdict = model_fit.decide({"cur": rows([2.0] * n), "new": rows([1.998] * n)}, "cur")
+    out, verdict = model_fit.decide(
+        {"cur": rows([2.0] * n), "new": rows([1.998] * n)}, "cur"
+    )
     assert out == "cur" and not verdict["adopted"]
 
 
@@ -48,12 +128,20 @@ def test_gate_rejects_a_candidate_that_wins_early_but_loses_on_the_latest_races(
 
 
 def test_gate_needs_enough_races():
-    out, verdict = model_fit.decide({"cur": rows([2.0] * 10), "new": rows([1.0] * 10)}, "cur")
+    out, verdict = model_fit.decide(
+        {"cur": rows([2.0] * 10), "new": rows([1.0] * 10)}, "cur"
+    )
     assert out == "cur" and "Too few" in verdict["reason"]
 
 
 def good_fit(**pre):
-    params = {"half_life": 3.0, "temperature": 1.0, "team_share": 0.5, "grid_weight": 0.0, "prior": 4.0}
+    params = {
+        "half_life": 3.0,
+        "temperature": 1.0,
+        "team_share": 0.5,
+        "grid_weight": 0.0,
+        "prior": 4.0,
+    }
     post = {**params, "grid_weight": 2.5}
     return {
         "schema": 1,
@@ -105,7 +193,10 @@ def test_shipped_fit_file_is_valid_and_the_loaded_values_are_in_range():
     # Guards the committed data/model-params.json against a bad automated commit.
     if racing_model.PARAMS_FILE.exists():
         assert racing_model.load_fit() is not None
-    assert racing_model.BOUNDS["temperature"][0] <= racing_model.PRE_PARAMETERS["temperature"]
+    assert (
+        racing_model.BOUNDS["temperature"][0]
+        <= racing_model.PRE_PARAMETERS["temperature"]
+    )
     assert racing_model.POST_QUALIFYING_PARAMETERS["grid_weight"] > 0
 
 
@@ -119,12 +210,19 @@ def test_fit_runs_end_to_end_and_reports_when_data_is_too_thin():
     assert "Too few" in document["pre"]["decision"]["reason"]
     assert document["practice"]["status"].startswith("waiting for data")
     assert document["practice"]["weights"] == racing_model.DEFAULT_PRACTICE
-    assert document["log"] and document["log"][-1]["races"] == document["evaluated_races"]
+    assert (
+        document["log"] and document["log"][-1]["races"] == document["evaluated_races"]
+    )
     json.dumps(document, default=float, allow_nan=False)
 
 
 def test_unchanged_run_does_not_rewrite_the_file():
-    a = {"last_race": [2026, 18], "pre": {"params": {"x": 1}}, "post_qualifying": {"params": {"y": 2}}, "practice": {"weights": {"Q": 0.1}}}
+    a = {
+        "last_race": [2026, 18],
+        "pre": {"params": {"x": 1}},
+        "post_qualifying": {"params": {"y": 2}},
+        "practice": {"weights": {"Q": 0.1}},
+    }
     assert model_fit.unchanged(a, deepcopy(a))
     b = deepcopy(a)
     b["pre"]["params"]["x"] = 2
@@ -138,9 +236,15 @@ def test_practice_weights_are_fitted_once_enough_races_carry_practice_pace():
     records = history(30)
     for record in records:
         # practice agrees with the true order, so it is informative evidence
-        record["practice_pace"] = {"FP2": {str(j): float(j) * 0.2 - 0.3 for j in range(4)}}
-    result = model_fit.fit_practice(records, dict(racing_model.DEFAULT_PRACTICE), simulations=100)
-    assert result["status"] == "fitted" and result["folds"] >= model_fit.MIN_PRACTICE_FOLDS
+        record["practice_pace"] = {
+            "FP2": {str(j): float(j) * 0.2 - 0.3 for j in range(4)}
+        }
+    result = model_fit.fit_practice(
+        records, dict(racing_model.DEFAULT_PRACTICE), simulations=100
+    )
+    assert (
+        result["status"] == "fitted" and result["folds"] >= model_fit.MIN_PRACTICE_FOLDS
+    )
     assert all(0 <= v <= 0.6 for v in result["weights"].values())
     assert result["weights"]["SQ"] == result["weights"]["Q"]
     assert "gain_vs_no_practice" in result
@@ -153,8 +257,12 @@ def test_practice_backfill_fills_newest_first_and_does_not_retry_empty_ones_dail
 
     now = datetime(2026, 11, 2, tzinfo=timezone.utc)
     records = [
-        {"season": 2026, "round": r, "end": (now - timedelta(days=30 - r)).isoformat(),
-         "sessions": {"Q": [], "R": []}}
+        {
+            "season": 2026,
+            "round": r,
+            "end": (now - timedelta(days=30 - r)).isoformat(),
+            "sessions": {"Q": [], "R": []},
+        }
         for r in range(1, 7)
     ]
     document = {"racing": records}
