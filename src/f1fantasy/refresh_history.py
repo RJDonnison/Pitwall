@@ -21,6 +21,33 @@ from . import (
 )
 
 
+def check_live_inputs(season, weekends, now):
+    """Exercise the live forecast inputs without making history depend on the game.
+
+    This is a check on the upcoming-venue, session and chip inputs, not a data
+    source, so the Fantasy game being closed must not discard a refresh whose
+    historical work is already done. From qualifying until the race finishes, and
+    again until the game publishes the next round's roster, ``data.snapshot``
+    rightly refuses to build a forecast and the Pages workflow keeps the last
+    published one. That is the normal state of every race weekend. With no upcoming
+    weekend left in the season there is nothing to exercise. Any other
+    ``DataError`` is a real fault and still fails the refresh.
+    """
+    if not weekends:
+        return {"next_gameday": None, "live_inputs": "calendar_not_published"}
+    upcoming = [w for w in weekends if w.first_session > now]
+    if not upcoming:
+        return {"next_gameday": None, "live_inputs": "season_complete"}
+    try:
+        result = web_data.build(season)
+    except data.RosterNotPublished:
+        return {
+            "next_gameday": upcoming[0].gameday_id,
+            "live_inputs": "roster_not_published",
+        }
+    return {"next_gameday": result["price_gameday_id"], "live_inputs": "verified"}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--season", type=int)
@@ -77,17 +104,13 @@ def main(argv=None):
             predict_status = "season_not_open"
         # This exercises the actual upcoming-venue/session/chip inputs, not an
         # unrelated bulk download. Existing completed racing rows are reused.
-        phase = web_data.weekend_phase.phase(weekends, now)
-        result = (
-            web_data.season_end(args.season, weekends, now)
-            if not weekends or phase.state == web_data.weekend_phase.OFFSEASON
-            else web_data.build(args.season)
-        )
+        live = check_live_inputs(args.season, weekends, now)
         document["coverage"] = {
             "timing_gaps": document.get("coverage", {}).get("timing_gaps", []),
             "season": args.season,
             "predict": predict_status,
-            "next_gameday": result["price_gameday_id"],
+            "next_gameday": live["next_gameday"],
+            "live_inputs": live["live_inputs"],
             "race_records": len(document["racing"]),
             "session_scores": len(document["scores"]),
             "telemetry_summaries": len(features),

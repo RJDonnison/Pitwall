@@ -413,6 +413,12 @@ def test_old_race_with_missing_timing_is_visible_and_remains_retryable(
         monkeypatch, now - timedelta(days=30), UnloadedSession(_results())
     )
     document = {}
+
+    def save(record):
+        saved.append(record)
+        document["racing"] = [record]
+
+    monkeypatch.setattr(racing_data.public_history, "save_racing", save)
     racing_data.refresh(document, 2026, 2026, now)
     assert len(saved) == 1
     assert saved[0]["session_context"]["R"]["regime"] == "unknown"
@@ -429,3 +435,25 @@ def test_old_race_with_missing_timing_is_visible_and_remains_retryable(
     )
     racing_data.refresh(document, 2026, 2026, now)
     assert len(saved) == 2
+
+
+def test_existing_timing_gaps_remain_visible_while_a_retry_waits(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    saved = _refresh_setup(
+        monkeypatch, now - timedelta(days=2), UnloadedSession(_results())
+    )
+    old = {
+        "season": 2026,
+        "round": 1,
+        "sessions": {"Q": [], "R": []},
+        "timing_schema": None,
+    }
+    document = {"racing": [old]}
+    monkeypatch.setattr(racing_data.public_history, "racing_record", lambda *a: old)
+    racing_data.refresh(document, 2026, 2026, now)
+    assert saved == []
+    assert document["coverage"]["timing_gaps"] == [
+        {"season": 2026, "round": 1, "sessions": ["Q", "R"]}
+    ]
