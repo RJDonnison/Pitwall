@@ -1,6 +1,63 @@
 from datetime import datetime, timedelta, timezone
+from itertools import combinations
+
+import pytest
 
 from f1fantasy import data, projections, public_history, season_recap
+
+
+@pytest.mark.parametrize("sprint", [False, True])
+def test_best_team_matches_exhaustive_budgeted_hindsight_with_one_driver_boost(sprint):
+    rows = []
+    prices = [25, 20, 15, 10, 8, 5, 20, 16, 10]
+    points = [100, 80, 60, 40, 20, -5, 150, 130, -10]
+    for i in range(30):
+        kind = "DRIVER" if i < 6 or 9 <= i < 23 else "CONSTRUCTOR"
+        score = points[i] if i < 9 else -1000
+        rows.append(
+            {
+                "PlayerId": str(i),
+                "IsActive": 1,
+                "FUllName": f"Entry {i}",
+                "TeamId": 29,
+                "PositionName": kind,
+                "DriverTLA": f"D{i}",
+                "Value": prices[i] if i < 9 else 34,
+                "QualifyingPoints": 3,
+                "SprintPoints": 5 if sprint else 0,
+                "RacePoints": score - 3 - (5 if sprint else 0),
+                "GamedayPoints": score,
+            }
+        )
+    archive = {
+        "season": 2026,
+        "fantasy": {"1": rows},
+        "weekends": [
+            {
+                "round": 1,
+                "name": "Test",
+                "gameday_id": 1,
+                "sprint": sprint,
+                "first_session_utc": "2026-03-01T10:00:00Z",
+                "last_session_utc": "2026-03-03T15:00:00Z",
+            }
+        ],
+    }
+    result = season_recap.best_teams(archive)[0]
+    candidates = [
+        sum(points[i] for i in (*drivers, *teams)) + max(points[i] for i in drivers)
+        for drivers in combinations(range(6), 5)
+        for teams in combinations(range(6, 9), 2)
+        if sum(prices[i] * 10 for i in (*drivers, *teams)) <= 1000
+    ]
+    assert result["points"] == max(candidates)
+    assert result["cost"] <= result["budget"] == 1000
+    chosen = result["selections"]
+    assert len(chosen) == len({a["id"] for a in chosen}) == 7
+    assert sum(a["kind"] == "DRIVER" for a in chosen) == 5
+    assert next(a for a in chosen if a["id"] == result["boost_id"])["kind"] == "DRIVER"
+    assert sum(a["scored_points"] for a in chosen) == result["points"]
+    assert result["cost"] == sum(a["price"] for a in chosen)
 
 
 def test_replay_covers_each_round_and_baseline_never_uses_target_scores():
@@ -31,7 +88,7 @@ def test_replay_covers_each_round_and_baseline_never_uses_target_scores():
                 "IsActive": 1,
                 "FUllName": f"Driver {i}",
                 "TeamId": 1,
-                "PositionName": "DRIVER",
+                "PositionName": "DRIVER" if i < 20 else "CONSTRUCTOR",
                 "QualifyingPoints": number,
                 "SprintPoints": 0,
                 "RacePoints": number,

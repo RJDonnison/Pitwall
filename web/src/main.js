@@ -4,7 +4,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./style.css";
 import { bannerText, planningPaused, offseason } from "./publication.js";
-import { offseasonMarkup } from "./season-recap.js";
+import { offseasonMarkup, bestTeamsMarkup } from "./season-recap.js";
 import "./insight-visuals.css";
 import "./participant-browser.css";
 import "./accuracy.css";
@@ -190,17 +190,51 @@ function suggestTeam() {
   clearTimeout(planningTimer);
   plan({ fill: true });
 }
+let bestRound = null;
+function renderBestTeams() {
+  $("#best-teams").innerHTML = bestTeamsMarkup(dataset, bestRound);
+  const select = $("#best-round");
+  if (!select) return;
+  select.onchange = (e) => {
+    bestRound = Number(e.target.value);
+    renderBestTeams();
+    $("#best-round").focus({ preventScroll: true });
+  };
+  for (const id of ["best-round-previous", "best-round-next"])
+    $(`#${id}`).onclick = (e) => {
+      bestRound = Number(e.currentTarget.dataset.round);
+      renderBestTeams();
+      $("#best-round").focus({ preventScroll: true });
+    };
+}
 function route({ scroll = false } = {}) {
+  const archived = offseason(dataset);
+  const archivePages = dataset?.recap?.best_teams?.length
+    ? ["strategy", "best-teams"]
+    : ["strategy"];
+  document.body.dataset.mode = archived ? "offseason" : "live";
+  for (const a of document.querySelectorAll("[data-nav]")) {
+    a.hidden = archived
+      ? !archivePages.includes(a.dataset.nav)
+      : a.dataset.nav === "best-teams";
+    if (a.dataset.nav === "strategy")
+      a.lastChild.textContent = archived ? "Season recap" : "Fantasy";
+  }
+  $(".team-switch").hidden = archived;
+  $(".predict-risk").hidden = archived;
   const name = location.hash.slice(1);
   if (name === "main") return;
-  const page =
-    name === "garage" || name === "asset-registry"
+  const page = archived
+    ? name === "best-teams" && archivePages.includes(name)
+      ? name
+      : "strategy"
+    : name === "garage" || name === "asset-registry"
       ? "garage"
       : ["insights", "predict"].includes(name)
         ? name
         : "strategy";
   document.body.dataset.page = page;
-  for (const p of ["strategy", "garage", "insights", "predict"])
+  for (const p of ["strategy", "garage", "insights", "predict", "best-teams"])
     $(`#page-${p}`).hidden = p !== page;
   document
     .querySelectorAll("[data-nav]")
@@ -208,7 +242,7 @@ function route({ scroll = false } = {}) {
   document
     .querySelectorAll("[data-nav][aria-current]")
     .forEach((a) => a.setAttribute("aria-current", "page"));
-  if (scroll && name === "asset-registry")
+  if (scroll && name === "asset-registry" && !archived)
     $("#asset-registry").scrollIntoView({ block: "start" });
   else if (scroll && name === "image-credits") {
     $("#image-credits").open = true;
@@ -253,11 +287,11 @@ function shell() {
     .querySelector(".masthead nav")
     .insertAdjacentHTML(
       "beforeend",
-      '<a href="#predict" data-nav="predict">Predict</a>',
+      '<a href="#predict" data-nav="predict">Predict</a><a href="#best-teams" data-nav="best-teams" hidden>Best teams</a>',
     );
   $("#main").insertAdjacentHTML(
     "beforeend",
-    '<section id="page-predict" aria-label="F1 Predict" hidden><div id="predict"></div></section>',
+    '<section id="page-predict" aria-label="F1 Predict" hidden><div id="predict"></div></section><section id="page-best-teams" aria-label="Historical best teams" hidden><div id="best-teams"></div></section>',
   );
   $("#predict").innerHTML = predictMarkup(null);
   $(".market-tools").insertAdjacentHTML(
@@ -333,6 +367,7 @@ function render() {
     $("#publication-window").textContent =
       "Planning resumes when the next Fantasy calendar opens.";
     $("#strategy").innerHTML = offseasonMarkup(dataset);
+    renderBestTeams();
     for (const id of [
       "market-list",
       "profile-cards",
@@ -346,6 +381,7 @@ function render() {
     $("#planning-status").textContent = "Off-season · planning paused";
     $("#insights").innerHTML =
       '<div class="panel welcome"><h2>The season in review</h2><p>Return to <a href="#strategy">Strategy</a> for the season archive and model evidence.</p></div>';
+    route();
     return;
   }
   $("#asset-registry").hidden = false;

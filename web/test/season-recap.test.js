@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { offseasonMarkup } from "../src/season-recap.js";
+import { offseasonMarkup, bestTeamsMarkup } from "../src/season-recap.js";
 
 const recap = JSON.parse(
   readFileSync(
@@ -9,6 +9,39 @@ const recap = JSON.parse(
     "utf8",
   ),
 );
+
+test("historical best teams show all rounds, seven portraits and exactly one 2× Boost", () => {
+  assert.equal(recap.best_teams.length, 23);
+  for (const round of recap.best_teams) {
+    const html = bestTeamsMarkup({ season: recap.season, recap }, round.round);
+    assert.equal((html.match(/class="best-team-member"/g) || []).length, 7);
+    assert.equal((html.match(/<b>2× Boost<\/b>/g) || []).length, 1);
+    assert.equal((html.match(/<option /g) || []).length, 23);
+    assert.match(html, /Hindsight optimum, not a forecast/);
+    assert.match(html, /without chips or transfer penalties/);
+    assert.match(html, /Prices are the archived gameday values/);
+    assert.ok(html.includes(`${round.points.toFixed(1)} pts`));
+    assert.ok(html.includes(`value="${round.round}" selected`));
+    assert.doesNotMatch(html, /NaN|undefined/);
+  }
+  assert.match(
+    bestTeamsMarkup({ season: recap.season, recap }, 1),
+    /id="best-round-previous" disabled/,
+  );
+  assert.match(
+    bestTeamsMarkup({ season: recap.season, recap }, 23),
+    /id="best-round-next" disabled/,
+  );
+  const first = bestTeamsMarkup({ season: recap.season, recap }, 1);
+  assert.match(first, /--team-color:#2085a8[\s\S]*?Pierre Gasly/);
+});
+
+test("an older or missing recap has an explicit best-team empty state", () => {
+  assert.match(
+    bestTeamsMarkup({}),
+    /will appear when the season archive is updated/,
+  );
+});
 
 test("the recap is portrait and chart-led with compact, honest replay labelling", () => {
   const html = offseasonMarkup({ season: recap.season, recap });

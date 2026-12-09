@@ -79,10 +79,19 @@ weather and practice adjustments; it is a model variant, not a reconstruction
 of forecasts issued at the time. The committed 2026 recap has 23 replay rounds
 and **five** real forward forecasts, retained separately from replay evidence.
 
+The recap also publishes an independent hindsight-optimal $100m lineup for each
+round: five drivers, two constructors and one driver receiving the 2× Boost.
+It uses that gameday's archived prices and final official Q/S/R scores, including
+sprint scoring, with no chips or transfer penalties. These are hindsight results,
+not recommendations or a season-long transfer strategy; the archived price values
+do not establish which prices were available before the weekend. Ties can exist.
+
 `web_data` copies an existing committed recap beside its generated publication.
 Pages serves that static file without regenerating retrospective results. A
 completed season shows the recap, or a season-complete panel until one is
 published, while preserving locally saved teams.
+During the offseason, navigation shows Season recap and Best teams; inactive
+planner pages and team/risk controls return when live Fantasy planning resumes.
 
 Scheduled and CLI parameter refitting is paused until **2027 round 8 has
 finished and its completed record is in public history**. Runs exit successfully

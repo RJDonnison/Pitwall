@@ -12,6 +12,7 @@ from . import (
     accuracy,
     data,
     forecast_archive,
+    optimizer,
     projections,
     public_history,
     season_archive,
@@ -63,6 +64,48 @@ def leaders(archive):
         "points": sorted(rows, key=lambda r: (-r["points"], r["name"])),
         "prices": sorted(rows, key=lambda r: (-r["price_change"], r["name"])),
     }
+
+
+def best_teams(archive):
+    """Independent hindsight lineups using archived gameday prices and final scores."""
+    result = []
+    for w in archive["weekends"]:
+        rows = archive["fantasy"][str(w["gameday_id"])]
+        roster = assets(rows)
+        actual = data._completed_scores(rows, w["gameday_id"], w["sprint"])
+        weekend = data.Weekend(
+            archive["season"],
+            w["round"],
+            w["name"],
+            w["gameday_id"],
+            public_history.date(w["first_session_utc"]),
+            w["sprint"],
+            False,
+            public_history.date(w["last_session_utc"]),
+        )
+        estimates = {(0, a.id): projections.Estimate(*actual[a.id]) for a in roster}
+        lineup = optimizer.optimize(roster, [weekend], estimates, budget=1000)[0]
+        result.append(
+            {
+                "round": w["round"],
+                "name": w["name"],
+                "sprint": w["sprint"],
+                "budget": 1000,
+                "cost": lineup.cost,
+                "points": lineup.expected_points,
+                "boost_id": lineup.boost.id,
+                "selections": [
+                    {
+                        **asdict(a),
+                        "points": estimates[0, a.id].total,
+                        "scored_points": estimates[0, a.id].total
+                        * (2 if a.id == lineup.boost.id else 1),
+                    }
+                    for a in (*lineup.drivers, *lineup.constructors)
+                ],
+            }
+        )
+    return result
 
 
 def replay(document, archive, now, estimator=projections.estimate_assets):
@@ -190,6 +233,7 @@ def build(document, archive, championships, now, estimator=projections.estimate_
         "championships": championships,
         "results": results,
         "fantasy": leaders(archive),
+        "best_teams": best_teams(archive),
         "replay": replay(document, archive, now, estimator),
         "forward": {
             "label": "Real first-publication forward forecasts",

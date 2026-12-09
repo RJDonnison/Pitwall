@@ -90,6 +90,95 @@
   color: var(--muted);
   font-size: 0.75rem;
 }
+body[data-mode="offseason"] .masthead nav .mobile-fantasy-nav {
+  display: inline-flex;
+}
+.best-round-picker {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin: 32px 0;
+}
+.best-round-picker label {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  max-width: 32rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.best-round-picker select {
+  width: 100%;
+  min-width: 0;
+}
+.best-round-picker button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.best-team-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.best-team-heading p {
+  display: grid;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.best-team-heading strong {
+  font-size: 1.5rem;
+  color: var(--ink);
+}
+.best-team-heading span {
+  color: var(--muted);
+}
+.best-team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  list-style: none;
+  margin: 0 0 32px;
+  padding: 0;
+  gap: 16px;
+}
+.best-team-member {
+  min-width: 0;
+  border-bottom: 3px solid var(--team-color);
+  background: var(--inset);
+}
+.best-team-photo {
+  height: 160px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--team-color);
+}
+.best-team-photo .asset-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+.best-team-member-copy {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.best-team-member-copy > span {
+  color: var(--muted);
+}
+.best-team-member-copy .best-team-score {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.best-team-score small {
+  font-weight: 400;
+}
 .recap-ranking {
   min-width: 0;
   margin: 12px 0 0;

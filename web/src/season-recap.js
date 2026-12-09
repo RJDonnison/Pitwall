@@ -99,6 +99,37 @@ function resultLeaders(recap, field) {
     .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
 }
 
+export function bestTeamsMarkup(dataset, selectedRound) {
+  const rounds = dataset?.recap?.best_teams || [];
+  if (!rounds.length)
+    return '<section class="panel welcome"><h1>Best teams</h1><p>The round-by-round teams will appear when the season archive is updated.</p></section>';
+  const index = Math.max(
+    0,
+    rounds.findIndex((r) => r.round === selectedRound),
+  );
+  const round = rounds[index];
+  const recap = dataset.recap;
+  return `<article class="panel season-recap best-teams">
+    <header class="recap-heading"><h1>Best teams</h1><p>${esc(dataset.season)} · Round-by-round hindsight</p></header>
+    <p class="recap-caption">The highest-scoring $100m team at each round, using archived gameday prices and final official scores. Five drivers, two constructors and the 2× Boost. Each round starts afresh, without chips or transfer penalties.</p>
+    <div class="best-round-picker"><button type="button" id="best-round-previous" ${index === 0 ? "disabled" : ""} data-round="${rounds[index - 1]?.round || round.round}" aria-label="Previous round">←</button><label for="best-round">Round<select id="best-round">${rounds.map((r) => `<option value="${r.round}" ${r.round === round.round ? "selected" : ""}>${r.round} · ${esc(r.name)}${r.sprint ? " · Sprint" : ""}</option>`).join("")}</select></label><button type="button" id="best-round-next" ${index === rounds.length - 1 ? "disabled" : ""} data-round="${rounds[index + 1]?.round || round.round}" aria-label="Next round">→</button></div>
+    <section aria-labelledby="best-round-title"><div class="best-team-heading"><h2 id="best-round-title">Round ${round.round} · ${esc(round.name)}</h2><p><strong>${number(round.points)} pts</strong><span>$${number(round.cost / 10)}m / $100.0m</span></p></div>
+    ${["DRIVER", "CONSTRUCTOR"]
+      .map(
+        (kind) =>
+          `<h3>${kind === "DRIVER" ? "Drivers" : "Constructors"}</h3><ul role="list" class="best-team-grid">${round.selections
+            .filter((a) => a.kind === kind)
+            .map(
+              (a) =>
+                `<li class="best-team-member" style="--team-color:${teamColor(recap, a)}"><div class="best-team-photo" aria-hidden="true">${portrait(a, kind === "DRIVER" ? helmet() : car())}</div><div class="best-team-member-copy"><strong>${esc(a.name)}</strong><span>$${number(a.price / 10)}m${a.id === round.boost_id ? " · <b>2× Boost</b>" : ""}</span><span class="best-team-score">${number(a.scored_points)} pts${a.id === round.boost_id ? ` <small>(${number(a.points)} × 2)</small>` : ""}</span></div></li>`,
+            )
+            .join("")}</ul>`,
+      )
+      .join("")}
+    <p class="insight-note">Hindsight optimum, not a forecast or a season-long transfer plan. Prices are the archived gameday values; this does not establish what was available before the weekend. Tied lineups may exist.</p></section>
+  </article>`;
+}
+
 export function offseasonMarkup(dataset) {
   if (!dataset.recap)
     return `<section class="panel welcome season-recap"><h1>${dataset.status === "calendar_not_published" ? "Waiting for the calendar" : "The chequered flag has fallen."}</h1><p>${dataset.status === "calendar_not_published" ? "The next Fantasy calendar has not been published yet." : "The season is complete. Your saved teams are here for when Fantasy opens the next season."}</p><p>${dataset.recap_unavailable ? "The season recap could not be loaded. Please try again later." : "The season recap will appear here once it is published."}</p><p class="insight-note">Forecast planning resumes with the next published Fantasy calendar.</p></section>`;
