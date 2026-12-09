@@ -106,6 +106,28 @@ def _timestamp(value: str) -> datetime:
 
 def season_weekends(season: int) -> list[Weekend]:
     """Return scheduled race weekends, including earlier completed rounds."""
+    from .public_history import current
+
+    source = current()
+    calendar = (
+        source["document"].get("fantasy_calendar")
+        if source and not source["update"]
+        else None
+    )
+    if calendar and calendar["season"] == season:
+        return [
+            Weekend(
+                season,
+                w["round"],
+                w["name"],
+                w["gameday_id"],
+                _timestamp(w["first_session_utc"]),
+                w["sprint"],
+                True,
+                _timestamp(w["last_session_utc"]),
+            )
+            for w in calendar["weekends"]
+        ]
     fixtures = _get_json("v2/schedule/raceday_en.json").get("fixtures")
     return _weekends(fixtures, season)
 
@@ -337,7 +359,10 @@ def completed_scores(
     from .public_history import fantasy_feed
 
     feed = fantasy_feed(f"drivers/{gameday_id}_en.json", _get_json)
-    rows = feed.get("Value")
+    return _completed_scores(feed.get("Value"), gameday_id, sprint)
+
+
+def _completed_scores(rows, gameday_id, sprint):
     if not isinstance(rows, list) or len(rows) < 30:
         raise DataError(f"Incomplete Fantasy scores for race week {gameday_id}")
     output: dict[str, tuple[float, float, float]] = {}

@@ -96,6 +96,9 @@ def test_refresh_discards_old_years_before_any_enricher_can_request_them(
     # The refresh fails later deliberately; its atomic writer must keep the original.
     path = fixtures.write(tmp_path, history())
     before = path.read_bytes()
+    monkeypatch.setattr(
+        refresh_history.season_archive, "require_previous", lambda *a: None
+    )
     monkeypatch.setattr(refresh_history.history, "configure_cache", lambda: None)
     monkeypatch.setattr(
         refresh_history.history, "historical_features", lambda _, **kwargs: []

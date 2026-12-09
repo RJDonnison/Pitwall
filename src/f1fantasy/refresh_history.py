@@ -17,6 +17,7 @@ from . import (
     circuit_info,
     season,
     predict_data,
+    season_archive,
 )
 
 
@@ -30,6 +31,9 @@ def main(argv=None):
     history.configure_cache()
     features = history.historical_features(now, season=args.season)
     with public_history.repository(args.output, update=True) as document:
+        season_archive.require_previous(
+            document, args.season, args.output.parent / "season-archive"
+        )
         # Prune before enrichment so discarded seasons cannot trigger downloads.
         public_history.prune(document, args.season)
         # A fresh runner may have no local telemetry cache. Preserve the compact
@@ -80,6 +84,7 @@ def main(argv=None):
             else web_data.build(args.season)
         )
         document["coverage"] = {
+            "timing_gaps": document.get("coverage", {}).get("timing_gaps", []),
             "season": args.season,
             "predict": predict_status,
             "next_gameday": result["price_gameday_id"],
